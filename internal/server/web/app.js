@@ -32,6 +32,14 @@
     rowMap: new Map(),
     stockByProduct: new Map(),
     stockSearchProducts: [],
+    stockBaseMode: false,
+    stockBaseLoading: false,
+    stockBaseRecords: [],
+    stockBaseByArticle: new Map(),
+    stockBaseByName: new Map(),
+    stockBaseByToken: new Map(),
+    stockBaseMatchCache: new Map(),
+    stockBaseUnavailableRows: new Set(),
     stockSimilarityPercent: 80,
     stockSearchMode: 'other',
     // Квадратик «×» по умолчанию выключен (зелёный): подсказки «Другой склад»
@@ -439,6 +447,7 @@
     hideWarehouseStock();
     state.stockByProduct.clear();
     state.stockSearchProducts=[];
+    state.stockBaseUnavailableRows.clear();
     const products=new Map();
     state.rowMap.clear();
     if (!rep?.items) return;
@@ -463,6 +472,7 @@
       }
     }
     state.stockSearchProducts=[...products.values()];
+    if(state.stockBaseMode && state.stockBaseRecords.length)reconcileStockBaseAgainstReport();
   }
 
   // Б82: тихий коммит количества (pushOverrideToServer, silent) заменяет
@@ -1231,6 +1241,9 @@
     hideWarehouseStock();
     state.stockByProduct.clear();
     state.stockSearchProducts=[];
+    state.stockBaseMode=false;
+    state.stockBaseLoading=false;
+    state.stockBaseUnavailableRows.clear();
     state.report = null;
     state.overstockExportRows = [];
     window.SalesCharts?.update(null);
@@ -1316,6 +1329,7 @@
       el('overstockContainer').innerHTML = '<p class="muted" style="margin:0;padding:12px 0">Ведомость данных очищена — загрузите файл Ведомости (.xlsx) для анализа неликвидов.</p>';
     }
     el('tableScrollContainer').scrollTop = 0;
+    syncStockSearchControls();
   }
 
   function applyEnvelope(env, opts = {}) {
@@ -2122,6 +2136,7 @@
     const pendingQty = state.pendingOverrides.get(it.excelRow);
     const effQty = pendingQty === undefined ? (Number(it.finalOrderQty) || 0) : pendingQty;
     const lineSum = calcLineSum(effQty, it.purchasePrice);
+    const stockBaseUnavailable=state.stockBaseMode&&state.stockBaseUnavailableRows.has(Number(it.excelRow));
 
     const rowCls = [
       hasAutoOrder ? 'auto-order-row' : '',
@@ -2153,7 +2168,7 @@
       <td class="wh-cell${whCellTintClass(it.warehouse)}" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
       <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
       <td class="sku-cell"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — копировать)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — копировать)">${esc(it.barcode || '')}</span></td>
-      <td class="name-cell" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
+      <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
       <td class="journal-cell" data-journal-row="${it.excelRow}">${renderJournalCell(it)}</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
@@ -2779,17 +2794,143 @@
     }
     return Math.min(99,Math.round(200*overlap/Math.max(1,a.tokens.size+b.tokens.size)));
   }
+  function stockBaseArticleKey(value){
+    return String(value||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]/gu,'');
+  }
+  function prepareStockBaseCatalog(items){
+    const records=[],byArticle=new Map(),byName=new Map(),byToken=new Map();
+    for(const item of items||[]){
+      const record={...item,articleKey:stockBaseArticleKey(item.vendorCode),signature:stockNameSignature(item.name)};
+      records.push(record);
+      if(record.articleKey){if(!byArticle.has(record.articleKey))byArticle.set(record.articleKey,[]);byArticle.get(record.articleKey).push(record);}
+      if(record.signature.name){if(!byName.has(record.signature.name))byName.set(record.signature.name,[]);byName.get(record.signature.name).push(record);}
+      for(const token of record.signature.tokens){if(!byToken.has(token))byToken.set(token,[]);byToken.get(token).push(record);}
+    }
+    state.stockBaseRecords=records;state.stockBaseByArticle=byArticle;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseMatchCache.clear();
+  }
+  function stockBaseNameCandidates(signature){
+    const found=new Set();
+    if(signature.name)for(const record of state.stockBaseByName.get(signature.name)||[])found.add(record);
+    for(const token of signature.tokens)for(const record of state.stockBaseByToken.get(token)||[])found.add(record);
+    return found;
+  }
+  function stockBaseHasAvailableMatch(item){
+    const articleKey=stockBaseArticleKey(item.sku);
+    const byArticle=articleKey?state.stockBaseByArticle.get(articleKey):null;
+    if(byArticle?.length)return byArticle.some(record=>record.available);
+    const signature=stockNameSignature(item.name);
+    const exact=signature.name?state.stockBaseByName.get(signature.name):null;
+    if(exact?.length)return exact.some(record=>record.available);
+    let bestScore=0,bestRecords=[];
+    for(const record of stockBaseNameCandidates(signature)){
+      const score=stockNameScore(signature,record.signature);
+      if(score>bestScore){bestScore=score;bestRecords=[record];}
+      else if(score===bestScore)bestRecords.push(record);
+    }
+    return bestScore>=state.stockSimilarityPercent && bestRecords.some(record=>record.available);
+  }
+  function reconcileStockBaseAgainstReport(){
+    state.stockBaseUnavailableRows.clear();
+    const cache=state.stockBaseMatchCache;
+    if(cache.size>10000)cache.clear();
+    for(const item of state.report?.items||[]){
+      const signature=stockNameSignature(item.name),articleKey=stockBaseArticleKey(item.sku),key=JSON.stringify([state.stockSimilarityPercent,articleKey,signature.name]);
+      let available=cache.get(key);
+      if(available===undefined){available=stockBaseHasAvailableMatch(item);cache.set(key,available);}
+      if(!available)state.stockBaseUnavailableRows.add(Number(item.excelRow));
+    }
+  }
+  function stockBaseSuggestions(item){
+    const signature=stockNameSignature(item.name),articleKey=stockBaseArticleKey(item.sku),records=stockBaseNameCandidates(signature);
+    if(articleKey)for(const record of state.stockBaseByArticle.get(articleKey)||[])records.add(record);
+    const ranked=[];
+    for(const record of records){
+      if(!record.available||!String(record.name||'').trim())continue;
+      const score=articleKey&&record.articleKey===articleKey?100:stockNameScore(signature,record.signature);
+      if(score>0)ranked.push({...record,score});
+    }
+    ranked.sort((a,b)=>b.score-a.score || String(a.name).localeCompare(String(b.name),'ru') || String(a.vendorCode).localeCompare(String(b.vendorCode),'ru'));
+    const threshold=ranked.filter(record=>record.score>=state.stockSimilarityPercent);
+    return {items:(threshold.length?threshold:ranked).slice(0,20),belowThreshold:ranked.length>0&&threshold.length===0};
+  }
+  function positionWarehouseStockPopover(anchor,pop){
+    const viewport=window.visualViewport;
+    const bounds={left:(viewport?.offsetLeft||0)+8,top:(viewport?.offsetTop||0)+8,width:Math.max(1,(viewport?.width||window.innerWidth)-16),height:Math.max(1,(viewport?.height||window.innerHeight)-16)};
+    const rect=anchor.getBoundingClientRect(),leftSpace=rect.left-bounds.left-8;
+    const desiredWidth=Math.min(480,bounds.width,leftSpace>=180?leftSpace:bounds.width);
+    pop.style.boxSizing='border-box';pop.style.width=`${desiredWidth}px`;pop.style.maxWidth=`${bounds.width}px`;pop.style.maxHeight=`${bounds.height}px`;
+    const width=pop.offsetWidth||desiredWidth,height=Math.min(pop.offsetHeight||160,bounds.height);
+    pop.dataset.placement='left';
+    pop.style.left=`${Math.max(bounds.left,Math.min(rect.left-width-8,bounds.left+bounds.width-width))}px`;
+    pop.style.top=`${Math.max(bounds.top,Math.min(rect.top,bounds.top+bounds.height-height))}px`;
+  }
+  function showStockBasePopover(anchor){
+    const row=Number(anchor.dataset.stockRow),item=state.rowMap.get(row);
+    if(!item || !state.stockBaseUnavailableRows.has(row)){hideWarehouseStock();return;}
+    const pop=el('warehouseStockPopover'),suggestions=stockBaseSuggestions(item);
+    pop.dataset.stockBaseSourceRow=String(row);pop.classList.add('stock-base-popover');
+    const note=suggestions.belowThreshold?`<div class="stock-match-note">Лучшие совпадения ниже установленного порога ${state.stockSimilarityPercent}%. Сверьте товар вручную.</div>`:'';
+    const choices=suggestions.items.length?`<div class="stock-base-options">${suggestions.items.map((candidate,index)=>`<button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="Подменить на этот товар; совпадение ${candidate.score}%"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>Артикул: ${esc(candidate.vendorCode||'—')} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · warehouse_all: ${esc(candidate.warehouseAll||'—')} · ${candidate.score}%</small></button>`).join('')}</div>`:'<p>Не найдено подходящих товаров с ненулевым warehouse_all</p>';
+    pop.innerHTML=`<strong>Нет в наличии по базе</strong><div class="stock-base-query">${esc(item.name)}</div><div class="stock-match-note">Выберите товар в наличии, чтобы заменить наименование, артикул и цену.</div>${note}${choices}`;
+    pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
+    positionWarehouseStockPopover(anchor,pop);
+  }
   function syncStockSearchControls(){
     el('stockSimilarityPercent').value=String(state.stockSimilarityPercent);
-    const button=el('btnStockSearchMode'),same=state.stockSearchMode==='similar';
+    const button=el('btnStockSearchMode'),same=state.stockSearchMode==='similar',baseButton=el('btnStockBaseMode');
     const off=el('btnStockHintsOff');off.setAttribute('aria-pressed',String(state.stockHintsDisabled));off.title=state.stockHintsDisabled?'Включить подсказки':'Отключить подсказки';off.setAttribute('aria-label',off.title);
-    button.disabled=state.stockHintsDisabled;
+    button.disabled=state.stockHintsDisabled||state.stockBaseMode;
     button.parentElement.classList.toggle('stock-hints-disabled',state.stockHintsDisabled);
+    button.parentElement.classList.toggle('stock-base-active',state.stockBaseMode);
     button.textContent=same?'Похожий товар':'Другой склад';button.setAttribute('aria-pressed',String(same));
-    if(state.stockHintsDisabled){button.title='Подсказки отключены. Для включения нажмите зелёный квадратик справа.';return;}
-    button.title=same?'Похожие товары на текущем складе. Нажмите для поиска на других складах.':'Такой же или похожий товар на других складах. Нажмите для поиска на текущем складе.';
+    button.title=state.stockBaseMode?'Отключено на время сверки с базой товаров':state.stockHintsDisabled?'Подсказки отключены. Для включения нажмите зелёный квадратик справа.':same?'Похожие товары на текущем складе. Нажмите для поиска на других складах.':'Такой же или похожий товар на других складах. Нажмите для поиска на текущем складе.';
+    baseButton.disabled=state.stockBaseLoading;
+    baseButton.textContent=state.stockBaseLoading?'Загрузка…':'База';
+    baseButton.setAttribute('aria-pressed',String(state.stockBaseMode));
+    baseButton.title=state.stockBaseMode?'Отключить сверку с базой товаров':'Сверить ведомость с файлом «Экспорт тд комплект.xlsx»';
+  }
+  function refreshStockBasePresentation(){
+    const anchor=state.filteredItems.length?captureTableAnchor():null;
+    renderTable();
+    restoreTableAnchor(anchor);
+    if(state.activeTab==='overstock'&&state.report)renderOverstockView(state.report);
+  }
+  async function toggleStockBaseMode(){
+    if(state.stockBaseLoading)return;
+    if(state.stockBaseMode){
+      state.stockBaseMode=false;state.stockBaseUnavailableRows.clear();hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();return;
+    }
+    if(!state.report){showToast('Сначала загрузите ведомость для сверки с базой');return;}
+    state.stockBaseLoading=true;syncStockSearchControls();
+    try{
+      if(!state.stockBaseRecords.length){
+        const result=await apiGet('api/stock-base/catalog');
+        if(!Array.isArray(result.items)||!result.items.length)throw new Error('База товаров пуста');
+        prepareStockBaseCatalog(result.items);
+      }
+      if(!state.report)throw new Error('Ведомость больше не загружена');
+      state.stockBaseMode=true;reconcileStockBaseAgainstReport();hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();
+      showToast(`Сверка завершена: ${state.stockBaseUnavailableRows.size} позиций без наличия в базе`);
+    }catch(err){showToast(`Не удалось сверить с базой: ${err.message}`);}
+    finally{state.stockBaseLoading=false;syncStockSearchControls();}
+  }
+  async function replaceWithStockBaseProduct(excelRow,catalogId,button){
+    if(!state.stockBaseMode||!excelRow||!catalogId)return;
+    const oldText=button.textContent;button.disabled=true;button.textContent='Подмена…';
+    try{
+      const env=await apiPost('api/stock-base/replace',{excelRow,catalogId},{unabortable:true});
+      const item=env?.report?.items?.find(candidate=>Number(candidate.excelRow)===excelRow);
+      if(!item)throw new Error('Сервер не подтвердил замену строки');
+      applyEnvelope(env);
+      state.hasUnsavedChanges=true;
+      showToast(`Товар заменён в строке ${excelRow}: ${item.name}`);
+    }catch(err){
+      if(button.isConnected){button.disabled=false;button.textContent=oldText;}
+      showToast(`Не удалось заменить товар: ${err.message}`);
+    }
   }
   function showWarehouseStock(anchor){
+    if(state.stockBaseMode){showStockBasePopover(anchor);return;}
     if(state.stockHintsDisabled){hideWarehouseStock();return;}
     const it=state.rowMap.get(Number(anchor.dataset.stockRow));if(!it)return;
     const same=state.stockSearchMode==='similar',signature=stockNameSignature(it.name),key=stockProductKey(it),warehouse=it.warehouse||'';
@@ -2806,20 +2947,11 @@
     }
     matches.sort((a,b)=>b.score-a.score || b.stock-a.stock || String(a.item.name).localeCompare(String(b.item.name),'ru'));
     const pop=el('warehouseStockPopover'),limit=50;
+    pop.classList.remove('stock-base-popover');delete pop.dataset.stockBaseSourceRow;
     pop.innerHTML=`<strong>${same?'Похожие товары на этом складе':'Такой же или похожий товар на других складах'}</strong><div>${esc(it.name)}</div><div class="stock-match-note">Сходство названий не гарантирует взаимозаменяемость</div>`+
       (matches.length ? `<table><thead><tr><th>Товар</th><th>Остаток</th></tr></thead><tbody>${matches.slice(0,limit).map(({item,stock})=>`<tr><td>${esc(item.name)}<small>${esc(item.sku||'Без артикула')}</small></td><td>${fmtNum(stock,2)} шт.</td></tr>`).join('')}</tbody></table>${matches.length>limit?`<div>Показано ${limit} из ${matches.length}. Уточните поиск полем совпадения.</div>`:''}` : '<p>Совпадений с заданным процентом не найдено</p>');
     pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
-    const viewport=window.visualViewport;
-    const bounds={left:(viewport?.offsetLeft||0)+8,top:(viewport?.offsetTop||0)+8,width:Math.max(1,(viewport?.width||window.innerWidth)-16),height:Math.max(1,(viewport?.height||window.innerHeight)-16)};
-    const rect=anchor.getBoundingClientRect();
-    const leftSpace=rect.left-bounds.left-8;
-    const desiredWidth=Math.min(480,bounds.width,leftSpace>=180?leftSpace:bounds.width);
-    pop.style.boxSizing='border-box';pop.style.width=`${desiredWidth}px`;pop.style.maxWidth=`${bounds.width}px`;pop.style.maxHeight=`${bounds.height}px`;
-    const width=pop.offsetWidth||desiredWidth,height=Math.min(pop.offsetHeight||160,bounds.height);
-    pop.dataset.placement='left';
-    pop.style.left=`${Math.max(bounds.left,Math.min(rect.left-width-8,bounds.left+bounds.width-width))}px`;
-    pop.style.top=`${Math.max(bounds.top,Math.min(rect.top,bounds.top+bounds.height-height))}px`;
-
+    positionWarehouseStockPopover(anchor,pop);
   }
 
   function showRatingChartPopover(anchorEl, excelRow) {
@@ -3171,7 +3303,7 @@
               <td class="wh-cell" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
               <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
               <td class="sku-cell">${esc(it.sku)}</td>
-              <td class="name-cell" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover">${esc(it.name)}</td>
+              <td class="name-cell${state.stockBaseMode&&state.stockBaseUnavailableRows.has(Number(it.excelRow))?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover">${esc(it.name)}</td>
               <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
               <td class="sup-cell" title="${esc(it.supplier)}">${esc(it.supplier || '')}</td>
               <td class="num-col col-5digits">${fmtInt(it.sumSalesLast12M)}</td>
@@ -4654,6 +4786,7 @@
       if(input.value==='')return;
       state.stockSimilarityPercent=Math.max(0,Math.min(100,Math.round(Number(input.value)||0)));input.value=state.stockSimilarityPercent;
       state.hasUnsavedChanges=true;hideWarehouseStock();
+      if(state.stockBaseMode&&state.stockBaseRecords.length){reconcileStockBaseAgainstReport();refreshStockBasePresentation();}
     });
     el('stockSimilarityPercent').addEventListener('change',()=>syncStockSearchControls());
     // Батч-59: явные стрелки вверх/вниз у «Совпадение, %» (нативный спиннер
@@ -4665,10 +4798,17 @@
       input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
     }));
     el('btnStockHintsOff').addEventListener('click',event=>{event.stopPropagation();state.stockHintsDisabled=!state.stockHintsDisabled;state.hasUnsavedChanges=true;syncStockSearchControls();hideWarehouseStock();});
-    el('btnStockSearchMode').addEventListener('click',()=>{if(state.stockHintsDisabled)return;state.stockSearchMode=state.stockSearchMode==='other'?'similar':'other';state.hasUnsavedChanges=true;syncStockSearchControls();hideWarehouseStock();});
+    el('btnStockSearchMode').addEventListener('click',()=>{if(state.stockHintsDisabled||state.stockBaseMode)return;state.stockSearchMode=state.stockSearchMode==='other'?'similar':'other';state.hasUnsavedChanges=true;syncStockSearchControls();hideWarehouseStock();});
+    el('btnStockBaseMode').addEventListener('click',toggleStockBaseMode);
     const stockPop=el('warehouseStockPopover');
+    stockPop.addEventListener('click',event=>{
+      const choice=event.target.closest('[data-stock-base-product]');
+      if(!choice)return;
+      event.preventDefault();event.stopPropagation();
+      replaceWithStockBaseProduct(Number(stockPop.dataset.stockBaseSourceRow),Number(choice.dataset.stockBaseProduct),choice);
+    });
     document.addEventListener('click',e=>{
-      if(e.target.closest('[data-edit-name]'))return;
+      if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;
       const anchor=e.target.closest('[data-stock-row]');
       if(anchor){
         const row=Number(anchor.dataset.stockRow);
@@ -4678,17 +4818,17 @@
       }else if(!stockPop.contains(e.target))hideWarehouseStock();
     });
     document.addEventListener('mouseover',e=>{
-      if(e.target.closest('[data-edit-name]'))return;
+      if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;
       const anchor=e.target.closest('[data-stock-row]');
       if(anchor){cancelStockPopoverHide();if(stockPopoverPinnedRow===null && !anchor.contains(e.relatedTarget))showWarehouseStock(anchor);}
     });
     document.addEventListener('mouseout',e=>{
-      if(e.target.closest('[data-edit-name]'))return;
+      if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;
       const anchor=e.target.closest('[data-stock-row]');
       if(anchor && !anchor.contains(e.relatedTarget) && !stockPop.contains(e.relatedTarget))scheduleStockPopoverHide();
     });
-    document.addEventListener('focusin',e=>{if(e.target.closest('[data-edit-name]'))return;const anchor=e.target.closest('[data-stock-row]');if(anchor && stockPopoverPinnedRow===null){cancelStockPopoverHide();showWarehouseStock(anchor);}});
-    document.addEventListener('focusout',e=>{if(e.target.closest('[data-edit-name]'))return;if(e.target.closest('[data-stock-row]') && !stockPop.contains(e.relatedTarget))scheduleStockPopoverHide();});
+    document.addEventListener('focusin',e=>{if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;const anchor=e.target.closest('[data-stock-row]');if(anchor && stockPopoverPinnedRow===null){cancelStockPopoverHide();showWarehouseStock(anchor);}});
+    document.addEventListener('focusout',e=>{if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;if(e.target.closest('[data-stock-row]') && !stockPop.contains(e.relatedTarget))scheduleStockPopoverHide();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')hideWarehouseStock();});
     stockPop.addEventListener('mouseenter',cancelStockPopoverHide);
     stockPop.addEventListener('mouseleave',hideWarehouseStock);

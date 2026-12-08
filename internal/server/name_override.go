@@ -49,7 +49,9 @@ func (s *AppServer) handleNameOverride(w http.ResponseWriter, r *http.Request) {
 	if s.wb.Items[idx].Name != req.Name {
 		original := s.wb.Items[idx].Name
 		col := s.wb.NameCol
-		if col <= 0 { col = 4 }
+		if col <= 0 {
+			col = 4
+		}
 		updated, err := xlsx.WriteTextColumnLossless(s.rawXLSX, col, map[int]string{req.ExcelRow: req.Name})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "не удалось сохранить название в XLSX: "+err.Error())
@@ -57,14 +59,24 @@ func (s *AppServer) handleNameOverride(w http.ResponseWriter, r *http.Request) {
 		}
 		s.rawXLSX = updated
 		s.wb.Items[idx].Name = req.Name
-		if s.nameOriginals == nil { s.nameOriginals = make(map[int]string) }
-		if _, tracked := s.nameOriginals[req.ExcelRow]; !tracked { s.nameOriginals[req.ExcelRow] = original }
-		if s.nameOverrides == nil { s.nameOverrides = make(map[int]string) }
+		if s.nameOriginals == nil {
+			s.nameOriginals = make(map[int]string)
+		}
+		if _, tracked := s.nameOriginals[req.ExcelRow]; !tracked {
+			s.nameOriginals[req.ExcelRow] = original
+		}
+		if s.nameOverrides == nil {
+			s.nameOverrides = make(map[int]string)
+		}
 		s.nameOverrides[req.ExcelRow] = req.Name
 		for i := range s.report.Items {
-			if s.report.Items[i].ExcelRow == req.ExcelRow { s.report.Items[i].Name = req.Name; break }
+			if s.report.Items[i].ExcelRow == req.ExcelRow {
+				s.report.Items[i].Name = req.Name
+				break
+			}
 		}
 		s.dirtySinceSave = true
+		s.epoch.Add(1)
 	}
 	writeJSONForRequest(w, r, http.StatusOK, s.buildStateEnvelopeLocked())
 }
@@ -72,9 +84,12 @@ func (s *AppServer) handleNameOverride(w http.ResponseWriter, r *http.Request) {
 func cleanNomenclatureName(value string) string {
 	value = strings.Map(func(r rune) rune {
 		switch r {
-		case '\r', '\n': return ' '
+		case '\r', '\n':
+			return ' '
 		}
-		if unicode.IsControl(r) && r != '\t' { return -1 }
+		if unicode.IsControl(r) && r != '\t' {
+			return -1
+		}
 		return r
 	}, value)
 	return strings.TrimSpace(value)
@@ -82,13 +97,17 @@ func cleanNomenclatureName(value string) string {
 
 func (s *AppServer) nameOverridesCopyLocked() map[int]string {
 	out := make(map[int]string, len(s.nameOverrides))
-	for row, value := range s.nameOverrides { out[row] = value }
+	for row, value := range s.nameOverrides {
+		out[row] = value
+	}
 	return out
 }
 
 func (s *AppServer) nameOriginalsCopyLocked() map[int]string {
 	out := make(map[int]string, len(s.nameOriginals))
-	for row, value := range s.nameOriginals { out[row] = value }
+	for row, value := range s.nameOriginals {
+		out[row] = value
+	}
 	return out
 }
 
@@ -97,27 +116,47 @@ func (s *AppServer) nameOriginalsCopyLocked() map[int]string {
 // observed value from originals.
 func (s *AppServer) applyNameOverridesLocked(overrides, originals map[int]string) error {
 	updates := make(map[int]string, len(s.nameOriginals)+len(originals)+len(overrides))
-	for row, name := range s.nameOriginals { updates[row] = name }
-	for row, name := range originals { updates[row] = name }
-	for row, name := range overrides { updates[row] = name }
+	for row, name := range s.nameOriginals {
+		updates[row] = name
+	}
+	for row, name := range originals {
+		updates[row] = name
+	}
+	for row, name := range overrides {
+		updates[row] = name
+	}
 	col := s.wb.NameCol
-	if col <= 0 { col = 4 }
+	if col <= 0 {
+		col = 4
+	}
 	updated, err := xlsx.WriteTextColumnLossless(s.rawXLSX, col, updates)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	indexes := make(map[int]int, len(updates))
 	for row := range updates {
 		idx := s.indexOfExcelRowLocked(row)
-		if idx < 0 { return fmt.Errorf("строка %d отсутствует в ведомости", row) }
+		if idx < 0 {
+			return fmt.Errorf("строка %d отсутствует в ведомости", row)
+		}
 		indexes[row] = idx
 	}
-	for row, name := range updates { s.wb.Items[indexes[row]].Name = name }
+	for row, name := range updates {
+		s.wb.Items[indexes[row]].Name = name
+	}
 	for i := range s.report.Items {
-		if name, ok := updates[s.report.Items[i].ExcelRow]; ok { s.report.Items[i].Name = name }
+		if name, ok := updates[s.report.Items[i].ExcelRow]; ok {
+			s.report.Items[i].Name = name
+		}
 	}
 	s.rawXLSX = updated
 	s.nameOverrides = make(map[int]string, len(overrides))
-	for row, name := range overrides { s.nameOverrides[row] = name }
+	for row, name := range overrides {
+		s.nameOverrides[row] = name
+	}
 	s.nameOriginals = make(map[int]string, len(originals))
-	for row, name := range originals { s.nameOriginals[row] = name }
+	for row, name := range originals {
+		s.nameOriginals[row] = name
+	}
 	return nil
 }

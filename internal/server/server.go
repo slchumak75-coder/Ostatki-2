@@ -30,7 +30,9 @@ var embeddedWeb embed.FS
 // uiTheme — дизайн интерфейса, вшитый в сборку. Батч-48/52: дизайн
 // вшивается в сборку при отдаче index.html; с батча-52 вариант один —
 // «Острова+» (макет №6, релиз variant-7.50; индекс релиза растёт с каждой публикацией). Значение переопределяется:
-//   -ldflags "-H=windowsgui -X internal/server.uiTheme=islands"
+//
+//	-ldflags "-H=windowsgui -X internal/server.uiTheme=islands"
+//
 // Доступное значение: islands (warm — только fallback-токены :root).
 var uiTheme = "warm"
 
@@ -58,6 +60,7 @@ type AppServer struct {
 	supplierOriginals       map[int]string
 	nameOverrides           map[int]string
 	nameOriginals           map[int]string
+	stockBaseSubstitutions  map[int]stockBaseSubstitution
 	selectedSuppliers       map[string]bool
 	supplierSelectionActive bool
 	sourceFileName          string
@@ -112,13 +115,14 @@ type importSummary struct {
 // New создаёт новый экземпляр AppServer.
 func New(desktopMode bool) *AppServer {
 	s := &AppServer{
-		params:            model.DefaultParams(),
-		overrides:         make(map[int]int),
-		selectedSuppliers: make(map[string]bool),
-		uiState:           defaultSavedUIState(),
-		desktopMode:       desktopMode,
-		lastBeat:          time.Now(),
-		shutdownCh:        make(chan struct{}),
+		params:                 model.DefaultParams(),
+		overrides:              make(map[int]int),
+		selectedSuppliers:      make(map[string]bool),
+		stockBaseSubstitutions: make(map[int]stockBaseSubstitution),
+		uiState:                defaultSavedUIState(),
+		desktopMode:            desktopMode,
+		lastBeat:               time.Now(),
+		shutdownCh:             make(chan struct{}),
 	}
 	return s
 }
@@ -181,6 +185,7 @@ func (s *AppServer) LoadWorkbookFromPath(filePath string) error {
 	s.supplierOriginals = make(map[int]string)
 	s.nameOverrides = make(map[int]string)
 	s.nameOriginals = make(map[int]string)
+	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = make(map[string]bool)
 	s.supplierSelectionActive = false
 	s.uiState = defaultSavedUIState()
@@ -225,6 +230,7 @@ func (s *AppServer) LoadWorkbookFromBytes(raw []byte, fileName string) error {
 	s.supplierOriginals = make(map[int]string)
 	s.nameOverrides = make(map[int]string)
 	s.nameOriginals = make(map[int]string)
+	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = make(map[string]bool)
 	s.supplierSelectionActive = false
 	s.uiState = defaultSavedUIState()
@@ -251,6 +257,7 @@ func (s *AppServer) ClearDatabase() {
 	s.supplierOriginals = make(map[int]string)
 	s.nameOverrides = make(map[int]string)
 	s.nameOriginals = make(map[int]string)
+	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = make(map[string]bool)
 	s.supplierSelectionActive = false
 	s.uiState = defaultSavedUIState()
@@ -388,6 +395,8 @@ func (s *AppServer) Handler() http.Handler {
 	mux.HandleFunc("/api/orders/sent-marks", s.handleOrderSentMarks)
 	mux.HandleFunc("/api/supplier-override", s.handleSupplierOverride)
 	mux.HandleFunc("/api/name-override", s.handleNameOverride)
+	mux.HandleFunc("/api/stock-base/catalog", s.handleStockBaseCatalog)
+	mux.HandleFunc("/api/stock-base/replace", s.handleStockBaseReplace)
 	mux.HandleFunc("/api/selected-suppliers", s.handleSelectedSuppliers)
 	mux.HandleFunc("/api/upload", s.handleUpload)
 	mux.HandleFunc("/api/import/order", s.handleImportOrder)
@@ -721,7 +730,9 @@ func (s *AppServer) handleSaveInPlace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.rawXLSX = outBytes
-	if savedSnapshot != nil { s.lastSavedAt = savedSnapshot.SavedAt }
+	if savedSnapshot != nil {
+		s.lastSavedAt = savedSnapshot.SavedAt
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"saved":     true,
@@ -766,7 +777,10 @@ func (s *AppServer) handleExportFilledXLSX(w http.ResponseWriter, r *http.Reques
 	}
 	if savedSnapshot != nil {
 		outBytes, err = xlsx.BuildSavedDatabaseXLSX(outBytes, wb.HeaderRow, wb.OrderCol, params.ColumnHeader, orders, params.WriteZeroValues, savedSnapshot)
-		if err != nil { writeError(w, http.StatusInternalServerError, "ошибка обновления сохранённого состояния XLSX: "+err.Error()); return }
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "ошибка обновления сохранённого состояния XLSX: "+err.Error())
+			return
+		}
 	}
 
 	base := strings.TrimSuffix(filepath.Base(wb.FileName), filepath.Ext(wb.FileName))

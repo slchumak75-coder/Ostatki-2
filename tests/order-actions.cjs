@@ -11,8 +11,8 @@ w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap
 const js66=fs.readFileSync('internal/server/web/app.js','utf8');
 assert.equal(d.getElementById('btnExportTransferOrder'),null,'Экспорт переброс удалён с верхней панели');
 assert.doesNotMatch(js66,/btnExportTransferOrder|api\/export\/transfer-order/,'Обработчик экспорта переброса удалён');
-assert.equal(d.title,'Заказ — Вариант 7.58 • Управление закупками • Рейтинг • SBA');
-assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.58');
+assert.equal(d.title,'Заказ — Вариант 7.59 • Управление закупками • Рейтинг • SBA');
+assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.59');
 const tick=()=>new Promise(r=>setTimeout(r,70));
 (async()=>{try{
  await tick();const {state,refreshExcelTable,collectUIState,applyEnvelope}=w.__actions;

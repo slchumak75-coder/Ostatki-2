@@ -2,9 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"math"
+	"net/http"
+
 	"github.com/slchumak75-sketch/Ostatki-2/internal/forecast"
 	"github.com/slchumak75-sketch/Ostatki-2/internal/model"
-	"net/http"
 )
 
 type supplierSubstitution struct {
@@ -13,15 +15,16 @@ type supplierSubstitution struct {
 }
 
 type actionHistorySnapshot struct {
-	WorkbookID      uint64                       `json:"workbookId"`
-	Params          model.ForecastParams         `json:"params"`
-	Overrides       map[int]int                  `json:"overrides"`
-	Properties      map[string]bool              `json:"properties"`
-	Suppliers       []string                     `json:"suppliers"`
-	SelectionActive bool                         `json:"selectionActive"`
-	SupplierSubs    map[int]supplierSubstitution `json:"supplierSubs,omitempty"`
+	WorkbookID      uint64                        `json:"workbookId"`
+	Params          model.ForecastParams          `json:"params"`
+	Overrides       map[int]int                   `json:"overrides"`
+	Properties      map[string]bool               `json:"properties"`
+	Suppliers       []string                      `json:"suppliers"`
+	SelectionActive bool                          `json:"selectionActive"`
+	SupplierSubs    map[int]supplierSubstitution  `json:"supplierSubs,omitempty"`
 	NameOverrides   map[int]string                `json:"nameOverrides,omitempty"`
 	NameOriginals   map[int]string                `json:"nameOriginals,omitempty"`
+	StockBaseSubs   map[int]stockBaseSubstitution `json:"stockBaseSubs,omitempty"`
 }
 
 // History restores working data only, never the frozen reference or workbook.
@@ -51,7 +54,7 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 				subs[row] = supplierSubstitution{Original: original, Current: s.wb.Items[idx].Supplier}
 			}
 		}
-		writeJSON(w, 200, actionHistorySnapshot{WorkbookID: s.historyWorkbookID.Load(), Params: s.params, Overrides: s.overrides, Properties: props, Suppliers: s.sortedSelectedSuppliersLocked(), SelectionActive: s.supplierSelectionActive, SupplierSubs: subs, NameOverrides: s.nameOverridesCopyLocked(), NameOriginals: s.nameOriginalsCopyLocked()})
+		writeJSON(w, 200, actionHistorySnapshot{WorkbookID: s.historyWorkbookID.Load(), Params: s.params, Overrides: s.overrides, Properties: props, Suppliers: s.sortedSelectedSuppliersLocked(), SelectionActive: s.supplierSelectionActive, SupplierSubs: subs, NameOverrides: s.nameOverridesCopyLocked(), NameOriginals: s.nameOriginalsCopyLocked(), StockBaseSubs: s.stockBaseSubstitutionsCopyLocked()})
 		return
 	}
 	if snap.WorkbookID != s.historyWorkbookID.Load() {
@@ -78,10 +81,27 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	for row := range snap.NameOverrides { if !valid[row] { writeError(w, 400, "неверная строка названия номенклатуры"); return } }
-	for row := range snap.NameOriginals { if !valid[row] { writeError(w, 400, "неверная исходная строка номенклатуры"); return } }
+	for row := range snap.NameOverrides {
+		if !valid[row] {
+			writeError(w, 400, "неверная строка названия номенклатуры")
+			return
+		}
+	}
+	for row := range snap.NameOriginals {
+		if !valid[row] {
+			writeError(w, 400, "неверная исходная строка номенклатуры")
+			return
+		}
+	}
+	for row, sub := range snap.StockBaseSubs {
+		if !valid[row] || math.IsNaN(sub.OriginalPrice) || math.IsInf(sub.OriginalPrice, 0) || sub.OriginalPrice < 0 || math.IsNaN(sub.CurrentPrice) || math.IsInf(sub.CurrentPrice, 0) || sub.CurrentPrice < 0 {
+			writeError(w, 400, "неверная строка подмены товара по базе")
+			return
+		}
+	}
 	oldProps, oldRecords, oldReport := s.properties, s.nomenclature, s.report
 	oldNameOverrides, oldNameOriginals := s.nameOverridesCopyLocked(), s.nameOriginalsCopyLocked()
+	oldStockBaseSubs := s.stockBaseSubstitutionsCopyLocked()
 	oldSubs := make(map[int]supplierSubstitution, len(s.supplierOriginals))
 	for row, original := range s.supplierOriginals {
 		if idx := s.indexOfExcelRowLocked(row); idx >= 0 {
@@ -96,8 +116,18 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if err := s.applyNameOverridesLocked(snap.NameOverrides, snap.NameOriginals); err != nil {
-		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 { s.applySupplierSubstitutionsLocked(oldSubs) }
+		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 {
+			s.applySupplierSubstitutionsLocked(oldSubs)
+		}
 		writeError(w, 500, "не удалось восстановить название номенклатуры: "+err.Error())
+		return
+	}
+	if err := s.applyStockBaseSubstitutionsLocked(snap.StockBaseSubs); err != nil {
+		_ = s.applyNameOverridesLocked(oldNameOverrides, oldNameOriginals)
+		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 {
+			s.applySupplierSubstitutionsLocked(oldSubs)
+		}
+		writeError(w, 500, "не удалось восстановить артикул и цену товара: "+err.Error())
 		return
 	}
 	records := make(map[string]model.NomenclatureRecord, len(s.nomenclature))
@@ -124,6 +154,7 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 		s.properties = oldProps
 		s.nomenclature = oldRecords
 		_ = s.applyNameOverridesLocked(oldNameOverrides, oldNameOriginals)
+		_ = s.applyStockBaseSubstitutionsLocked(oldStockBaseSubs)
 		s.report = oldReport
 		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 {
 			s.applySupplierSubstitutionsLocked(oldSubs)
@@ -138,6 +169,7 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 	for _, supplier := range snap.Suppliers {
 		s.selectedSuppliers[supplier] = true
 	}
+	s.dirtySinceSave = true
 	s.epoch.Add(1)
 	writeJSON(w, 200, map[string]any{"state": s.buildStateEnvelopeLocked(), "properties": s.properties, "nomenclature": s.catalogLocked().Nomenclature})
 }

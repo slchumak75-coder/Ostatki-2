@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -250,38 +251,119 @@ func TestReadAndWriteRealRepositoryWorkbookLossless(t *testing.T) {
 	}
 }
 
+func TestParseStockBaseProductionWorkbook(t *testing.T) {
+	file := filepath.Join("..", "server", "data", "Экспорт тд комплект.xlsx")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("read embedded stock-base workbook: %v", err)
+	}
+	items, err := xlsx.ParseStockBaseBytes(raw)
+	if err != nil {
+		t.Fatalf("ParseStockBaseBytes: %v", err)
+	}
+	if len(items) < 28000 {
+		t.Fatalf("expected the complete stock catalog, got %d rows", len(items))
+	}
+	byID := make(map[int]xlsx.StockBaseItem, len(items))
+	for _, item := range items {
+		byID[item.ID] = item
+	}
+	unavailable, ok := byID[2]
+	if !ok || unavailable.Name != "Пилка лобз. по дереву/ламинату T101AOF (5 шт.) BOSCH" || unavailable.VendorCode != "2608634233" || unavailable.PriceWholesale != 44.75 || unavailable.Available {
+		t.Fatalf("unexpected row 2: %+v", unavailable)
+	}
+	available, ok := byID[13]
+	if !ok || available.Name != "Держатель для водяного насоса-насадки д/дрели" || available.VendorCode != "2609200253" || available.PriceWholesale != 33.18 || !available.Available {
+		t.Fatalf("unexpected available row 13: %+v", available)
+	}
+}
+
+func TestWriteCellOverridesLossless(t *testing.T) {
+	repoFile := filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx")
+	wb, raw, err := xlsx.ReadFile(repoFile)
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	if wb.SKUCol <= 0 || wb.PurchasePriceCol <= 0 {
+		t.Fatalf("expected SKU and purchase-price columns, got %d and %d", wb.SKUCol, wb.PurchasePriceCol)
+	}
+	row := wb.Items[len(wb.Items)/2].ExcelRow
+	wantName, wantSKU, wantPrice := "Замена из базы", "000ABC-42", 123.45
+	updated, err := xlsx.WriteCellOverridesLossless(raw,
+		map[int]map[int]string{wb.NameCol: {row: wantName}, wb.SKUCol: {row: wantSKU}},
+		map[int]map[int]float64{wb.PurchasePriceCol: {row: wantPrice}},
+	)
+	if err != nil {
+		t.Fatalf("WriteCellOverridesLossless: %v", err)
+	}
+	got, err := xlsx.ParseBytes(updated, "replaced.xlsx")
+	if err != nil {
+		t.Fatalf("re-parse updated workbook: %v", err)
+	}
+	idx := findItemByExcelRow(got.Items, row)
+	if idx < 0 {
+		t.Fatalf("edited Excel row %d not found", row)
+	}
+	item := got.Items[idx]
+	if item.Name != wantName || item.SKU != wantSKU || math.Abs(item.PurchasePrice-wantPrice) > 1e-9 {
+		t.Fatalf("product replacement did not round-trip: %+v", item)
+	}
+}
+
 func TestWriteTextColumnLossless(t *testing.T) {
 	repoFile := filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx")
 	wb, raw, err := xlsx.ReadFile(repoFile)
-	if err != nil { t.Fatalf("ReadFile failed: %v", err) }
-	if wb.NameCol <= 0 { t.Fatalf("expected detected nomenclature column, got %d", wb.NameCol) }
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	if wb.NameCol <= 0 {
+		t.Fatalf("expected detected nomenclature column, got %d", wb.NameCol)
+	}
 	// Use a row well away from the start: regressions that confuse a visible
 	// index with the worksheet row can otherwise look correct on the first row.
 	targetIndex := len(wb.Items) / 2
 	row := wb.Items[targetIndex].ExcelRow
 	originalNames := make(map[int]string, len(wb.Items))
-	for _, item := range wb.Items { originalNames[item.ExcelRow] = item.Name }
+	for _, item := range wb.Items {
+		originalNames[item.ExcelRow] = item.Name
+	}
 	want := `Новая & <номенклатура> "тест"`
 	updated, err := xlsx.WriteTextColumnLossless(raw, wb.NameCol, map[int]string{row: want})
-	if err != nil { t.Fatalf("WriteTextColumnLossless failed: %v", err) }
+	if err != nil {
+		t.Fatalf("WriteTextColumnLossless failed: %v", err)
+	}
 	gotWB, err := xlsx.ParseBytes(updated, "edited.xlsx")
-	if err != nil { t.Fatalf("re-parse failed: %v", err) }
+	if err != nil {
+		t.Fatalf("re-parse failed: %v", err)
+	}
 	idx := findItemByExcelRow(gotWB.Items, row)
-	if idx < 0 { t.Fatalf("edited row %d is missing after round trip", row) }
-	if gotWB.Items[idx].Name != want { t.Fatalf("edited name mismatch: got %q want %q", gotWB.Items[idx].Name, want) }
+	if idx < 0 {
+		t.Fatalf("edited row %d is missing after round trip", row)
+	}
+	if gotWB.Items[idx].Name != want {
+		t.Fatalf("edited name mismatch: got %q want %q", gotWB.Items[idx].Name, want)
+	}
 	for _, item := range gotWB.Items {
-		if item.ExcelRow == row { continue }
+		if item.ExcelRow == row {
+			continue
+		}
 		if item.Name != originalNames[item.ExcelRow] {
 			t.Fatalf("editing Excel row %d changed row %d: got %q want %q", row, item.ExcelRow, item.Name, originalNames[item.ExcelRow])
 		}
 	}
 
 	cleared, err := xlsx.WriteTextColumnLossless(updated, wb.NameCol, map[int]string{row: ""})
-	if err != nil { t.Fatalf("clearing a text cell failed: %v", err) }
+	if err != nil {
+		t.Fatalf("clearing a text cell failed: %v", err)
+	}
 	clearedWB, err := xlsx.ParseBytes(cleared, "cleared.xlsx")
-	if err != nil { t.Fatalf("re-parse cleared workbook failed: %v", err) }
+	if err != nil {
+		t.Fatalf("re-parse cleared workbook failed: %v", err)
+	}
 	idx = findItemByExcelRow(clearedWB.Items, row)
-	if idx < 0 || clearedWB.Items[idx].Name != "" { t.Fatalf("expected cleared name for row %d, got %+v", row, clearedWB.Items[idx]) }
+	if idx < 0 || clearedWB.Items[idx].Name != "" {
+		t.Fatalf("expected cleared name for row %d, got %+v", row, clearedWB.Items[idx])
+	}
 
 	if _, err := xlsx.WriteTextColumnLossless(raw, wb.NameCol, map[int]string{999999: "missing"}); err == nil {
 		t.Fatal("expected a missing workbook row to be rejected")
@@ -289,7 +371,11 @@ func TestWriteTextColumnLossless(t *testing.T) {
 }
 
 func findItemByExcelRow(items []model.RawItem, row int) int {
-	for i := range items { if items[i].ExcelRow == row { return i } }
+	for i := range items {
+		if items[i].ExcelRow == row {
+			return i
+		}
+	}
 	return -1
 }
 

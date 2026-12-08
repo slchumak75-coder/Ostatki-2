@@ -32,18 +32,20 @@ type RawItem struct {
 
 // WorkbookData хранит загруженную книгу Excel и её метаданные.
 type WorkbookData struct {
-	FileName     string         `json:"fileName"`
-	FilePath     string         `json:"filePath,omitempty"`
-	SheetName    string         `json:"sheetName"`
-	Title        string         `json:"title"`
-	CreatedDate  string         `json:"createdDate"`  // YYYY-MM-DD из docProps/core.xml
-	ModifiedDate string         `json:"modifiedDate"` // YYYY-MM-DD из docProps/core.xml
-	HeaderRow    int            `json:"headerRow"`    // Строка шапки (7)
-	NameCol      int            `json:"nameCol"`      // Столбец «Номенклатура»
-	OrderCol     int            `json:"orderCol"`     // Целевой столбец «К закупкам» (8 = H)
-	OrderHeader  string         `json:"orderHeader"`  // Заголовок столбца 8
-	Periods      []PeriodColumn `json:"periods"`
-	Items        []RawItem      `json:"items"`
+	FileName         string         `json:"fileName"`
+	FilePath         string         `json:"filePath,omitempty"`
+	SheetName        string         `json:"sheetName"`
+	Title            string         `json:"title"`
+	CreatedDate      string         `json:"createdDate"`  // YYYY-MM-DD из docProps/core.xml
+	ModifiedDate     string         `json:"modifiedDate"` // YYYY-MM-DD из docProps/core.xml
+	HeaderRow        int            `json:"headerRow"`    // Строка шапки (7)
+	NameCol          int            `json:"nameCol"`      // Столбец «Номенклатура»
+	SKUCol           int            `json:"-"`            // Столбец «Артикул»
+	PurchasePriceCol int            `json:"-"`            // Столбец закупочной цены
+	OrderCol         int            `json:"orderCol"`     // Целевой столбец «К закупкам» (8 = H)
+	OrderHeader      string         `json:"orderHeader"`  // Заголовок столбца 8
+	Periods          []PeriodColumn `json:"periods"`
+	Items            []RawItem      `json:"items"`
 }
 
 // SeasonMode определяет режим учёта сезонности.
@@ -260,65 +262,65 @@ type CalculationReport struct {
 // Птичка (arrived=true) означает, что заказ прибыл на склад (остаток увеличился).
 // Число (orderCount) — сколько раз товар оформляли в заказ, но он не пришёл.
 type OrderJournalEntry struct {
-	SKU              string `json:"sku"`
-	Name             string `json:"name"`
-	Warehouse        string `json:"warehouse"`
-	OrderCount       int    `json:"orderCount"`       // сколько раз оформляли в заказ (неприбыло)
-	ArrivedCount     int    `json:"arrivedCount"`     // сколько раз прибыло на склад
-	LastOrderDate    string `json:"lastOrderDate"`    // дата последнего заказа
-	LastArrivalDate  string `json:"lastArrivalDate"`  // дата последнего прихода
-	Status           string `json:"status"`           // "arrived" или "pending"
+	SKU             string `json:"sku"`
+	Name            string `json:"name"`
+	Warehouse       string `json:"warehouse"`
+	OrderCount      int    `json:"orderCount"`      // сколько раз оформляли в заказ (неприбыло)
+	ArrivedCount    int    `json:"arrivedCount"`    // сколько раз прибыло на склад
+	LastOrderDate   string `json:"lastOrderDate"`   // дата последнего заказа
+	LastArrivalDate string `json:"lastArrivalDate"` // дата последнего прихода
+	Status          string `json:"status"`          // "arrived" или "pending"
 }
 
 // SavedUIState хранит полное состояние пользовательского интерфейса сборки «Вариант 4»
 // для 100%-го восстановления при загрузке сохранённой базы.
 type SavedUIState struct {
-	StockHintsDisabled     bool                `json:"stockHintsDisabled,omitempty"`
-	StockSimilarityPercent *int                `json:"stockSimilarityPercent,omitempty"`
-	StockSearchMode        string              `json:"stockSearchMode,omitempty"`
-	AutoFilledQuantities   map[int]int         `json:"autoFilledQuantities,omitempty"`
-	FilledOrderScopes      []string            `json:"filledOrderScopes,omitempty"`
-	OrderTransferRows      []int               `json:"orderTransferRows,omitempty"`
+	StockHintsDisabled     bool                      `json:"stockHintsDisabled,omitempty"`
+	StockSimilarityPercent *int                      `json:"stockSimilarityPercent,omitempty"`
+	StockSearchMode        string                    `json:"stockSearchMode,omitempty"`
+	AutoFilledQuantities   map[int]int               `json:"autoFilledQuantities,omitempty"`
+	FilledOrderScopes      []string                  `json:"filledOrderScopes,omitempty"`
+	OrderTransferRows      []int                     `json:"orderTransferRows,omitempty"`
 	OrderJournal           map[int]OrderJournalEntry `json:"orderJournal,omitempty"`
-	HighlightedOrderRows   []int               `json:"highlightedOrderRows,omitempty"`
-	ShowAllItems           bool                `json:"showAllItems"`
-	StaryoMode             bool                `json:"staryoMode"`
-	StaryoRows             []int               `json:"staryoRows"`
-	HidePlusSku            bool                `json:"hidePlusSku"`
-	ActiveTab              string              `json:"activeTab"`
-	ActivePreset           string              `json:"activePreset"`
-	ParamsExpanded         bool                `json:"paramsExpanded"`
-	SelectedExcelRow       *int                `json:"selectedExcelRow,omitempty"`
-	SortKey                string              `json:"sortKey"`
-	SortDir                string              `json:"sortDir"`
-	FltWarehouse           string              `json:"fltWarehouse"`
-	FltGroup               string              `json:"fltGroup"`
-	FltSupplier            string              `json:"fltSupplier"`
-	FltSupplierSearch      string              `json:"fltSupplierSearch"`
-	FltRating              string              `json:"fltRating"`
-	FltStatus              string              `json:"fltStatus"`
-	FltWarehouses          []string            `json:"fltWarehouses,omitempty"`
-	FltGroups              []string            `json:"fltGroups,omitempty"`
-	FltSkus                []string            `json:"fltSkus,omitempty"`
-	FltNomenclatures       []string            `json:"fltNomenclatures,omitempty"`
-	FltPlus                []string            `json:"fltPlus,omitempty"`
-	FltRatings             []string            `json:"fltRatings,omitempty"`
-	FltStatuses            []string            `json:"fltStatuses,omitempty"`
-	ColFilters             map[string][]string `json:"colFilters,omitempty"`
-	SearchSku              string              `json:"searchSku"`
-	SearchName             string              `json:"searchName"`
-	OvFltWarehouse         string              `json:"ovFltWarehouse"`
-	OvFltName              string              `json:"ovFltName"`
-	OvFltRating            string              `json:"ovFltRating"`
-	OvFltSupplier          string              `json:"ovFltSupplier"`
-	OvSearch               string              `json:"ovSearch"`
-	OvSortKey              string              `json:"ovSortKey"`
-	OvSortDir              string              `json:"ovSortDir"`
-	OverstockLimit         int                 `json:"overstockLimit"`
-	TableColWidths         []int               `json:"tableColWidths,omitempty"`
-	SuppliersColWidths     []int               `json:"suppliersColWidths,omitempty"`
-	OvColWidths            []int               `json:"ovColWidths,omitempty"`
-	ScrollY                float64             `json:"scrollY"`
+	HighlightedOrderRows   []int                     `json:"highlightedOrderRows,omitempty"`
+	ShowAllItems           bool                      `json:"showAllItems"`
+	StaryoMode             bool                      `json:"staryoMode"`
+	StaryoRows             []int                     `json:"staryoRows"`
+	HidePlusSku            bool                      `json:"hidePlusSku"`
+	ActiveTab              string                    `json:"activeTab"`
+	ActivePreset           string                    `json:"activePreset"`
+	ParamsExpanded         bool                      `json:"paramsExpanded"`
+	SelectedExcelRow       *int                      `json:"selectedExcelRow,omitempty"`
+	SortKey                string                    `json:"sortKey"`
+	SortDir                string                    `json:"sortDir"`
+	FltWarehouse           string                    `json:"fltWarehouse"`
+	FltGroup               string                    `json:"fltGroup"`
+	FltSupplier            string                    `json:"fltSupplier"`
+	FltSupplierSearch      string                    `json:"fltSupplierSearch"`
+	FltRating              string                    `json:"fltRating"`
+	FltStatus              string                    `json:"fltStatus"`
+	FltWarehouses          []string                  `json:"fltWarehouses,omitempty"`
+	FltGroups              []string                  `json:"fltGroups,omitempty"`
+	FltSkus                []string                  `json:"fltSkus,omitempty"`
+	FltNomenclatures       []string                  `json:"fltNomenclatures,omitempty"`
+	FltPlus                []string                  `json:"fltPlus,omitempty"`
+	FltRatings             []string                  `json:"fltRatings,omitempty"`
+	FltStatuses            []string                  `json:"fltStatuses,omitempty"`
+	ColFilters             map[string][]string       `json:"colFilters,omitempty"`
+	SearchSku              string                    `json:"searchSku"`
+	SearchName             string                    `json:"searchName"`
+	OvFltWarehouse         string                    `json:"ovFltWarehouse"`
+	OvFltName              string                    `json:"ovFltName"`
+	OvFltRating            string                    `json:"ovFltRating"`
+	OvFltSupplier          string                    `json:"ovFltSupplier"`
+	OvSearch               string                    `json:"ovSearch"`
+	OvSortKey              string                    `json:"ovSortKey"`
+	OvSortDir              string                    `json:"ovSortDir"`
+	OverstockLimit         int                       `json:"overstockLimit"`
+	TableColWidths         []int                     `json:"tableColWidths,omitempty"`
+	SuppliersColWidths     []int                     `json:"suppliersColWidths,omitempty"`
+	OvColWidths            []int                     `json:"ovColWidths,omitempty"`
+	ScrollY                float64                   `json:"scrollY"`
 }
 
 // SavedDatabaseSnapshot объединяет все расчётные параметры, ручные правки,
@@ -330,10 +332,10 @@ type SavedDatabaseSnapshot struct {
 	SourceFileName          string         `json:"sourceFileName"`
 	WarehouseLabel          string         `json:"warehouseLabel"`
 	Params                  ForecastParams `json:"params"`
-	Overrides               map[int]int       `json:"overrides"`
-	NameOverrides           map[int]string    `json:"nameOverrides,omitempty"`
-	NameOriginals           map[int]string    `json:"nameOriginals,omitempty"`
-	SupplierSelectionActive bool              `json:"supplierSelectionActive"`
+	Overrides               map[int]int    `json:"overrides"`
+	NameOverrides           map[int]string `json:"nameOverrides,omitempty"`
+	NameOriginals           map[int]string `json:"nameOriginals,omitempty"`
+	SupplierSelectionActive bool           `json:"supplierSelectionActive"`
 	SelectedSuppliers       []string       `json:"selectedSuppliers"`
 	UI                      SavedUIState   `json:"ui"`
 }

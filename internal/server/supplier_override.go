@@ -86,16 +86,27 @@ func (s *AppServer) handleSupplierOverride(w http.ResponseWriter, r *http.Reques
 		overridesCopy[k] = v
 	}
 	wb := s.wb
+	// Supplier changes are made in-place under s.mu. Recalculate against a
+	// private copy so a concurrent edit to wb.Items cannot race with the
+	// forecast's reads after the lock is released.
+	workbookSnapshot := *wb
+	workbookSnapshot.Items = append(wb.Items[:0:0], wb.Items...)
 	params := s.params
 	excludedRows := s.orderExclusionsLocked(wb)
+	epoch := s.epoch.Add(1)
+	s.dirtySinceSave = true
 	s.mu.Unlock()
 
-	rep := forecast.CalculateExplicit(wb, params, overridesCopy, excludedRows)
+	rep := forecast.CalculateExplicit(&workbookSnapshot, params, overridesCopy, excludedRows)
 
 	s.mu.Lock()
+	if s.wb != wb || s.epoch.Load() != epoch {
+		env := s.buildStateEnvelopeLocked()
+		s.mu.Unlock()
+		writeJSONForRequest(w, r, http.StatusOK, env)
+		return
+	}
 	s.report = rep
-	s.dirtySinceSave = true
-	s.epoch.Add(1)
 	env := s.buildStateEnvelopeLocked()
 	s.mu.Unlock()
 	writeJSONForRequest(w, r, http.StatusOK, env)

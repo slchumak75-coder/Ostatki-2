@@ -2791,6 +2791,19 @@ body {
 #warehouseStockPopover td:nth-child(2) {text-align:right;padding:3px 8px;white-space:nowrap;}
 #warehouseStockPopover th {text-align:left;font-size:11px;color:var(--text-muted);}
 .stock-match-note {font-size:10px;color:var(--text-muted);margin-top:4px;}
+#warehouseStockPopover.stock-base-popover {width:480px;}
+.stock-base-query {margin-top:4px;font-weight:600;}
+.stock-base-options {display:flex;flex-direction:column;gap:4px;margin-top:7px;}
+.stock-base-option {display:block;width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-alt);color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.stock-base-option:hover,.stock-base-option:focus-visible {border-color:var(--primary);background:var(--surface-hover);outline:none;}
+.stock-base-option-best {border-color:color-mix(in srgb,var(--primary) 45%,var(--border));}
+.stock-base-option-name {display:block;font-weight:600;overflow-wrap:anywhere;}
+.stock-base-option small {margin-top:2px;overflow-wrap:anywhere;}
+#itemsTable td.name-cell.stock-base-unavailable,
+#overstockTable td.name-cell.stock-base-unavailable {color:#b3261e !important;font-weight:700;}
+.stock-mode-switch > #btnStockBaseMode {height:27px;min-height:27px;padding:0 9px;border-radius:0;margin-left:-1px;white-space:nowrap;}
+.stock-mode-switch > #btnStockHintsOff {margin-left:-1px;}
+.stock-base-active > #btnStockSearchMode {opacity:.45;}
 
 /* Bold history arrows; preserve the existing button height and accessible labels. */
 
@@ -3149,6 +3162,7 @@ input[type="number"]:focus-visible { outline: none; box-shadow: none; }
 [data-theme="islands"] .topbar-actions #btnToggleAdvanced[aria-expanded="false"] { background: var(--btnbar-bg) !important; color: var(--btnbar-text); }
 [data-theme="islands"] #btnClearAllExcelFilters { border-radius: 99px; padding: 0 12px; background: var(--surface); border: 1px solid var(--btnbar-border); color: var(--btnbar-text); }
 [data-theme="islands"] .stock-mode-switch > #btnStockSearchMode { height: 27px; min-height: 27px; font-size: 12px; font-weight: 600; border-radius: 99px 0 0 99px; padding: 0 10px; }
+[data-theme="islands"] .stock-mode-switch > #btnStockBaseMode { height: 27px; min-height: 27px; border-radius: 0; padding: 0 9px; }
 [data-theme="islands"] .stock-hints-close { border-radius: 0 99px 99px 0; }
 
 /* Батч-60: кнопки модальных диалогов (в т.ч. «Склад … + сумма» в очистке

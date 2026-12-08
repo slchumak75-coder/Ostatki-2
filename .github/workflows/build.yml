@@ -291,6 +291,7 @@ jobs:
           NODE_PATH=/tmp/ui-check/node_modules node tests/etalon-comparison.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/sales-charts.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/similar-products.cjs
+          NODE_PATH=/tmp/ui-check/node_modules node tests/stock-base.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/radar-export.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/order-preview.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/order-actions.cjs
@@ -503,6 +504,9 @@ jobs:
           NOTES_V7X="Вариант ${{ matrix.suffix }} программы «Остатки 2»: дизайн «${{ matrix.design }}» (data-theme=${{ matrix.theme }}), вшит в сборку. Высота строк таблицы едина, рейтинг — только цифра в приглушённых цветах, у таблицы вертикальные границы — как во всех вариантах; вертикальных панелей нет. Подпись Authenticode SHA-256. Номенклатуру теперь можно редактировать прямо в таблице; текст копируется и вставляется стандартными Ctrl/Cmd+C и Ctrl/Cmd+V, вставка целиком заменяет выделенное название, изменения сохраняются в XLSX и в сохранённой ведомости. Потерянный внутренний эталон восстанавливается из отдельной копии etalon.json или сохранённой Excel-копии; статус загрузки и ошибки теперь видны в интерфейсе. Файл …_Setup.exe — установщик для первой установки на компьютер (ярлыки, удаление через «Программы и компоненты»); дальше программа обновляется сама по кнопке «Обновление» файлом OstatkiZakupki_Variant_${{ matrix.suffix }}.exe."
           if [ "${{ matrix.suffix }}" = "7.58" ]; then
             NOTES_V7X="$NOTES_V7X Релиз 7.58: версия указана в заголовке окна и шапке интерфейса; удалена только верхняя кнопка «Экспорт переброс» с обработчиком, ввод пометки в заказе сохранён; миграция ширин учитывает столбец «Журнал»."
+          fi
+          if [ "${{ matrix.suffix }}" = "7.59" ]; then
+            NOTES_V7X="$NOTES_V7X Релиз 7.59: сверка с встроенной базой «Экспорт тд комплект.xlsx»; warehouse_all = 0 означает отсутствие товара, отсутствующие позиции подсвечиваются красным; доступны совпадения с ненулевым остатком, а замена обновляет наименование, артикул и закупочную цену и поддерживает отмену/повтор."
           fi
           gh release delete "variant-${{ matrix.suffix }}" -y || true
           gh release create "variant-${{ matrix.suffix }}" \

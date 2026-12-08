@@ -212,6 +212,8 @@ func ParseBytes(raw []byte, fileName string) (*model.WorkbookData, error) {
 		}
 	}
 	wb.NameCol = colName
+	wb.SKUCol = colSKU
+	wb.PurchasePriceCol = colPrice
 	wb.OrderCol = colOrder
 	if wb.OrderHeader == "" && colOrder < len(headerCells) {
 		wb.OrderHeader = strings.TrimSpace(headerCells[colOrder])
