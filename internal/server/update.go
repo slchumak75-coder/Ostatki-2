@@ -130,12 +130,9 @@ func (s *AppServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"updating": true, "mode": "replace"})
 	}
-	// Ведомость и свойства сохраняются перед завершением — как при обычном выходе.
-	// Сохранение может потребоваться повторно, если shutdownOnce уже был израсходован
-	//watchdog'ом или api/shutdown до начала обновления.
+	// Ведомость и свойства сохраняются в triggerShutdown — как при обычном выходе.
 	go func() {
 		time.Sleep(700 * time.Millisecond)
-		s.saveOnShutdownLocked()
-		s.closeShutdownChan()
+		s.triggerShutdown()
 	}()
 }

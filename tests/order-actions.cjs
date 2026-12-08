@@ -9,6 +9,10 @@ const report={fileName:'Тест.xlsx',items,params:{budgetCap:0},periods:[],war
 w.fetch=async(path,options={})=>{calls.push({path,options});if(path==='api/properties')return {ok:true,json:async()=>({properties:{},etalonLoaded:true})};if(path==='api/override'){const req=JSON.parse(options.body);items.find(it=>it.excelRow===req.excelRow).finalOrderQty=req.value;}if(path==='api/orders/fill'){const req=JSON.parse(options.body);for(const it of items)if((it.warehouse===req.warehouse)&&(req.suppliers||[req.supplier]).includes(it.supplier)){it.finalOrderQty=(req.clear||req.cancel)?0:it.autoOrderQty;it.manualOverride=(req.clear||req.cancel)?null:it.finalOrderQty;}}return {ok:true,json:async()=>({report})};};
 w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();','  window.__actions={state,refreshExcelTable,collectUIState,applyEnvelope,jumpToLastFilledOrderForSelectedSupplier,syncTableOrderScrollbar}; bootstrap();'));
 const js66=fs.readFileSync('internal/server/web/app.js','utf8');
+assert.equal(d.getElementById('btnExportTransferOrder'),null,'Экспорт переброс удалён с верхней панели');
+assert.doesNotMatch(js66,/btnExportTransferOrder|api\/export\/transfer-order/,'Обработчик экспорта переброса удалён');
+assert.equal(d.title,'Заказ — Вариант 7.58 • Управление закупками • Рейтинг • SBA');
+assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.58');
 const tick=()=>new Promise(r=>setTimeout(r,70));
 (async()=>{try{
  await tick();const {state,refreshExcelTable,collectUIState,applyEnvelope}=w.__actions;
@@ -65,7 +69,7 @@ const tick=()=>new Promise(r=>setTimeout(r,70));
  // Заказ, проставленный в подсвеченной ячейке, не снимает подсветку.
  assert.ok(qty.classList.contains('order-highlighted'),'Typing an order must keep the highlight');
  assert.ok(!qty.classList.contains('is-manual'));assert.ok(state.highlightedOrderRows.has(8),'Highlight set retains the edited row');
- const star=d.querySelector('[data-qty-row="9"]');star.dispatchEvent(new w.FocusEvent('focusin',{bubbles:true}));star.value='*';star.dispatchEvent(new w.Event('input',{bubbles:true}));star.dispatchEvent(new w.FocusEvent('focusout',{bubbles:true}));await tick();assert.equal(star.value,'пер');assert.equal(items[1].finalOrderQty,0);assert.ok(state.orderTransferRows.has(9));assert.deepEqual([...collectUIState().orderTransferRows],[9]);
+ const star=d.querySelector('[data-qty-row="9"]');star.dispatchEvent(new w.FocusEvent('focusin',{bubbles:true}));star.value='*';star.dispatchEvent(new w.Event('input',{bubbles:true}));star.dispatchEvent(new w.FocusEvent('focusout',{bubbles:true}));await tick();assert.equal(star.value,'преброс');assert.equal(items[1].finalOrderQty,0);assert.ok(state.orderTransferRows.has(9));assert.deepEqual([...collectUIState().orderTransferRows],[9]);
  highlight.click();assert.equal(state.highlightedOrderRows.size,0,'Toggle removes the still-highlighted row');
  highlight.click();const saved=collectUIState();assert.deepEqual([...saved.highlightedOrderRows].sort((a,b)=>a-b),[8,14,16]);applyEnvelope({report,uiState:saved,savedFileName:'Тест'},{restoreSaved:true});assert.ok(state.highlightedOrderRows.has(8));
  // Restore explicit scope after the saved-state replay.

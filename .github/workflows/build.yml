@@ -411,7 +411,7 @@ jobs:
           if-no-files-found: error
 
       - name: Публикация релиза GitHub «Вариант 7»
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/tags/variant-7') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -433,8 +433,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { suffix: "7.51", theme: islands,  design: "острова+" }
-          - { suffix: "7.53", theme: islands,  design: "острова+" }
+          - { suffix: "7.50", theme: islands,  design: "острова+" }
+          - { suffix: "7.54", theme: islands,  design: "острова+" }
+          - { suffix: "7.55", theme: islands,  design: "острова+" }
+          - { suffix: "7.56", theme: islands,  design: "острова+" }
+          - { suffix: "7.57", theme: islands,  design: "острова+" }
+          - { suffix: "7.58", theme: islands,  design: "острова+" }
+          - { suffix: "7.59", theme: islands,  design: "острова+" }
 
     steps:
       - name: Клонирование репозитория
@@ -488,14 +493,20 @@ jobs:
           ls -l dist
 
       - name: Публикация релиза GitHub «Вариант ${{ matrix.suffix }}»
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: (github.ref == 'refs/heads/main' || github.ref == format('refs/tags/variant-{0}', matrix.suffix)) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete "variant-${{ matrix.suffix }}" --cleanup-tag -y || true
+          # Удаляем только релиз, но НЕ тэг (тэг — ref, по которому запущен workflow;
+          # --cleanup-tag удаляет его и портит запуск). Тэг уже пушнут к этому коммиту,
+          # поэтому gh release create без --target привяжет релиз к существующему тёгу.
+          NOTES_V7X="Вариант ${{ matrix.suffix }} программы «Остатки 2»: дизайн «${{ matrix.design }}» (data-theme=${{ matrix.theme }}), вшит в сборку. Высота строк таблицы едина, рейтинг — только цифра в приглушённых цветах, у таблицы вертикальные границы — как во всех вариантах; вертикальных панелей нет. Подпись Authenticode SHA-256. Номенклатуру теперь можно редактировать прямо в таблице; текст копируется и вставляется стандартными Ctrl/Cmd+C и Ctrl/Cmd+V, вставка целиком заменяет выделенное название, изменения сохраняются в XLSX и в сохранённой ведомости. Потерянный внутренний эталон восстанавливается из отдельной копии etalon.json или сохранённой Excel-копии; статус загрузки и ошибки теперь видны в интерфейсе. Файл …_Setup.exe — установщик для первой установки на компьютер (ярлыки, удаление через «Программы и компоненты»); дальше программа обновляется сама по кнопке «Обновление» файлом OstatkiZakupki_Variant_${{ matrix.suffix }}.exe."
+          if [ "${{ matrix.suffix }}" = "7.58" ]; then
+            NOTES_V7X="$NOTES_V7X Релиз 7.58: версия указана в заголовке окна и шапке интерфейса; удалена только верхняя кнопка «Экспорт переброс» с обработчиком, ввод пометки в заказе сохранён; миграция ширин учитывает столбец «Журнал»."
+          fi
+          gh release delete "variant-${{ matrix.suffix }}" -y || true
           gh release create "variant-${{ matrix.suffix }}" \
-            --target "${{ github.sha }}" \
             --title "Вариант ${{ matrix.suffix }} — ${{ matrix.design }}" \
-            --notes "Вариант ${{ matrix.suffix }} программы «Остатки 2»: дизайн «${{ matrix.design }}» (data-theme=${{ matrix.theme }}), вшит в сборку. Высота строк таблицы едина, рейтинг — только цифра в приглушённых цветах, у таблицы вертикальные границы — как во всех вариантах; вертикальных панелей нет. Подпись Authenticode SHA-256. Номенклатуру теперь можно редактировать прямо в таблице; текст копируется и вставляется стандартными Ctrl/Cmd+C и Ctrl/Cmd+V, вставка целиком заменяет выделенное название, изменения сохраняются в XLSX и в сохранённой ведомости. Потерянный внутренний эталон восстанавливается из отдельной копии etalon.json или сохранённой Excel-копии; статус загрузки и ошибки теперь видны в интерфейсе. Файл …_Setup.exe — установщик для первой установки на компьютер (ярлыки, удаление через «Программы и компоненты»); дальше программа обновляется сама по кнопке «Обновление» файлом OstatkiZakupki_Variant_${{ matrix.suffix }}.exe." \
+            --notes "$NOTES_V7X" \
             "dist/OstatkiZakupki_Variant_${{ matrix.suffix }}.exe#OstatkiZakupki_Variant_${{ matrix.suffix }}.exe (Вариант ${{ matrix.suffix }} — Windows x64 GUI)" \
             "dist/OstatkiZakupki_Variant_${{ matrix.suffix }}_Setup.exe#OstatkiZakupki_Variant_${{ matrix.suffix }}_Setup.exe (Вариант ${{ matrix.suffix }} — установщик Setup, Windows x64)"

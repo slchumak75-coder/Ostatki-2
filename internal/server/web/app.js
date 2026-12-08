@@ -55,6 +55,7 @@
     debounceTimer: null,
     searchDebounceTimer: null,
     pendingOverrides: new Map(),
+    orderTextOverrides: new Map(),
     supplierOriginals: {},
     nameOverrides: {},
     filledOrderScopes: new Set(),
@@ -63,7 +64,14 @@
     highlightZeroStock: false,
     mailSentMarks: {},
     orderTransferRows: new Set(),
+    orderJournal: new Map(),
+    orderJournalByKey: new Map(),
     extendedOrderSuppliers: new Set(),
+    saveWorkbookDir: '',
+    saveEtalonDir: '',
+    saveJournalDir: '',
+    mailSettings: {},
+    reportParams: null,
     checkedSuppliers: new Set(),
     msFilters: {
       warehouse: new Set(),
@@ -573,6 +581,56 @@
     return Math.max(0, Math.round(Number(digits) || 0));
   }
 
+  // Что показывать в ячейке «Заказ»: текстовая пометка (любой нечисловой ввод),
+  // «преброс» для строк-трансферов, отформатированное число или пусто.
+  function textQtyDisplay(it) {
+    const row = it.excelRow;
+    const text = state.orderTextOverrides?.get(row);
+    if (text !== undefined) return esc(text);
+    if (state.orderTransferRows.has(row)) return 'преброс';
+    const pending = state.pendingOverrides.get(row);
+    const eq = pending === undefined ? (Number(it.finalOrderQty) || 0) : pending;
+    return eq === 0 ? '' : fmtInt(eq);
+  }
+
+  // Журнал заявок: кружочек с птичкой (прибыло) или цифрой (сколько раз заказывали, не пришло)
+  function renderJournalCell(it) {
+    const row = it.excelRow;
+    let je = state.orderJournal?.get(row);
+    if (!je && state.orderJournalByKey) {
+      const key = it.sku + '|' + (it.warehouse || '');
+      je = state.orderJournalByKey.get(key);
+    }
+    if (!je) return '';
+    if (je.status === 'arrived' || je.arrivedCount > 0) {
+      return `<span class="journal-indicator arrived" title="Заказ прибыл на склад (${je.arrivedCount} раз)">✓</span>`;
+    }
+    if (je.orderCount > 0) {
+      return `<span class="journal-indicator pending" title="Заказывали ${je.orderCount} раз, не пришло">${je.orderCount}</span>`;
+    }
+    return '';
+  }
+
+  // Применить журнал заявок из конверта состояния сервера к клиентскому state
+  function applyEnvelopeToJournal(s) {
+    const ui = (s.state && s.state.uiState) || {};
+    if (ui.orderJournal && typeof ui.orderJournal === 'object') {
+      const mj = new Map();
+      for (const [row, entry] of Object.entries(ui.orderJournal)) {
+        mj.set(Number(row), entry);
+      }
+      const byKey = new Map();
+      for (const [row, entry] of mj) {
+        if (entry && entry.sku) {
+          const k = entry.sku + '|' + (entry.warehouse || '');
+          byKey.set(k, entry);
+        }
+      }
+      s.orderJournal = mj;
+      s.orderJournalByKey = byKey;
+    }
+  }
+
   function calcLineSum(qty, price) {
     const q = Math.max(0, Math.round(Number(qty) || 0));
     const p = Math.round((Number(price) || 0) * 100) / 100;
@@ -939,18 +997,31 @@
     fitTableToViewport(table);
   }
 
+  const JOURNAL_COLUMN_WIDTH_FALLBACK = 32;
+
   function applyTableColumnWidths(table, widths) {
     if (!table || !Array.isArray(widths) || widths.length === 0) return;
     const headRow = table.querySelector('thead tr');
     if (!headRow) return;
     const allThs = [...headRow.querySelectorAll('th')];
+    // «Журнал» добавлен после версии 7.53. Для сохранённых ведомостей
+    // вставляем его ширину после «Ед.», не теряя пользовательскую раскладку.
+    let normalizedWidths = widths;
+    if (table.id === 'itemsTable' && allThs.some(th => th.dataset.col === 'journal')) {
+      if (normalizedWidths.length === allThs.length - 1) {
+        normalizedWidths = [...normalizedWidths.slice(0, 7), JOURNAL_COLUMN_WIDTH_FALLBACK, ...normalizedWidths.slice(7)];
+      } else if (normalizedWidths.length === allThs.length - 2) {
+        normalizedWidths = [normalizedWidths[0], ...normalizedWidths];
+        normalizedWidths.splice(7, 0, JOURNAL_COLUMN_WIDTH_FALLBACK);
+      }
+    }
     // Считаем целевые столбцы ДО удаления colgroup: при несоответствии длины ширин
     // существующая раскладка сохраняется, таблица не остаётся без colgroup.
     const targetThs = allThs;
-    if (targetThs.length !== widths.length) return;
+    if (targetThs.length !== normalizedWidths.length) return;
     table.querySelector(':scope > colgroup')?.remove();
     const colgroup = document.createElement('colgroup');
-    widths.forEach((w, idx) => {
+    normalizedWidths.forEach((w, idx) => {
       const col = document.createElement('col');
       col.style.width = `${w}px`;
       colgroup.appendChild(col);
@@ -969,28 +1040,38 @@
   function restoreSavedFields() {
     try {
       const saved = savedColumnWidths;
-      // Батч-34: «+» теперь первая колонка и всегда в сохранённых ширинах.
-      // Маркер __plusFirst есть только у новых сохранений; старые форматы:
-      //   count-1 — массив вовсе без «+» (зелёный режим): вставляем первым с шириной «№»;
-      //   count   — «+» стоял шестой (старьё-режим / старая миграция «Запаса»): переносим вперёд;
-      //   count+1 — наследие «Запаса» (слот 6 «Запас», слот 7 «+»): плюс первым, без «Запаса».
+      // Старые форматы не содержали маркер порядка колонок; состояние 7.53
+      // сохраняло ширины без колонки «Журнал». Поддерживаем оба шага миграции.
+      let widthsChanged = false;
+      const itemsTable = el('itemsTable');
+      const count = itemsTable?.querySelector('thead tr')?.querySelectorAll('th').length || 0;
+      const hasJournal = Boolean(itemsTable?.querySelector('thead th[data-col="journal"]'));
+      const legacyCount = count - (hasJournal ? 1 : 0);
       if (!saved.__plusFirst) {
-        const count = el('itemsTable')?.querySelector('thead tr')?.querySelectorAll('th').length || 0;
         const itemsWidths = saved.itemsTable;
-        if (count && Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0)) {
-          if (itemsWidths.length === count - 1) {
+        if (legacyCount && Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0)) {
+          if (itemsWidths.length === legacyCount - 1) {
             saved.itemsTable = [itemsWidths[0], ...itemsWidths];
-          } else if (itemsWidths.length === count) {
+          } else if (itemsWidths.length === legacyCount) {
             saved.itemsTable = [itemsWidths[6], ...itemsWidths.slice(0, 6), ...itemsWidths.slice(7)];
-          } else if (itemsWidths.length === count + 1) {
+          } else if (itemsWidths.length === legacyCount + 1) {
             saved.itemsTable = [itemsWidths[7], ...itemsWidths.slice(0, 6), ...itemsWidths.slice(8)];
           }
         }
         saved.__plusFirst = true;
-        if (!legacyWidthMigrationDone) {
-          legacyWidthMigrationDone = true;
-          apiPost('api/column-widths', {widths:saved}).catch(() => {});
+        widthsChanged = true;
+      }
+      if (hasJournal && !saved.__journalColumn) {
+        const itemsWidths = saved.itemsTable;
+        if (Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0) && itemsWidths.length === legacyCount) {
+          saved.itemsTable = [...itemsWidths.slice(0, 7), JOURNAL_COLUMN_WIDTH_FALLBACK, ...itemsWidths.slice(7)];
         }
+        saved.__journalColumn = true;
+        widthsChanged = true;
+      }
+      if (widthsChanged && !legacyWidthMigrationDone) {
+        legacyWidthMigrationDone = true;
+        apiPost('api/column-widths', {widths:saved}).catch(() => {});
       }
       for (const id of FIELD_TABLE_IDS) {
         const widths = saved[id];
@@ -1002,39 +1083,62 @@
       }
     } catch (_) { /* Отсутствие настроек не мешает загрузке ведомости. */ }
   }
-  // Б84: «Сохранить настройки» — одним нажатием сохраняется абсолютно всё,
-  // что настраивается вручную: ширины полей всех таблиц, почта и адреса
-  // копий, параметры «Конфигурации» (запас, горизонт и т.д.), папки, отметки.
-  async function saveFields() {
-    const failed = [];
-    try {
-      // Б77: одним нажатием сохраняются ширины всех таблиц: главная,
-      // «Заказ», «Неликвиды» и предпросмотр заказа.
-      const saved = {...savedColumnWidths};
-      for (const id of FIELD_TABLE_IDS) {
-        const table = el(id);
-        if (!table) continue;
-        let widths = readTableColumnWidths(table);
-        if (!widths || !widths.length) {
-          const cols = [...table.querySelectorAll(':scope > colgroup > col')];
-          widths = cols.length ? cols.map(col => parseFloat(col.style.width)) : [...table.querySelectorAll('thead tr:first-child th')].map(th => th.getBoundingClientRect().width);
+    // Б84: «Сохранить настройки» — одним нажатием сохраняется абсолютно всё,
+    // что настраивается вручную: ширины полей всех таблиц, почта и адреса
+    // копий, параметры «Конфигурации» (запас, горизонт и т.д.), папки сохранения,
+    // журнал заявок, отметки.
+    async function saveFields() {
+      const failed = [];
+      try {
+        // Ширины всех таблиц: главная, «Заказ», «Неликвиды» и предпросмотр заказа.
+        const saved = {...savedColumnWidths};
+        for (const id of FIELD_TABLE_IDS) {
+          const table = el(id);
+          if (!table) continue;
+          let widths = readTableColumnWidths(table);
+          if (!widths || !widths.length) {
+            const cols = [...table.querySelectorAll(':scope > colgroup > col')];
+            widths = cols.length ? cols.map(col => parseFloat(col.style.width)) : [...table.querySelectorAll('thead tr:first-child th')].map(th => th.getBoundingClientRect().width);
+          }
+          if (widths && widths.length && widths.every(n => Number.isFinite(n) && n > 0)) saved[id] = widths;
         }
-        if (widths && widths.length && widths.every(n => Number.isFinite(n) && n > 0)) saved[id] = widths;
-      }
-      saved.__plusFirst = true;
-      await apiPost('api/column-widths', {widths:saved});
-      savedColumnWidths = saved;
-      if (Array.isArray(saved.overstockTable)) state.ovColWidths = [...saved.overstockTable];
-      try { localStorage.setItem(COLUMN_WIDTHS_KEY, JSON.stringify(saved)); } catch (_) {}
-      state.hasUnsavedChanges = true;
-    } catch (err) { failed.push('поля таблиц'); }
-    // Почта (с адресами копий), «Конфигурация» (запас и пр.) и папки — на сервере.
-    try { await apiPost('api/settings/save-all', {}); } catch (err) { failed.push('почту и параметры'); }
-    // Ручные отметки «+» и свойства номенклатуры.
-    try { await syncProperties(); } catch (err) { failed.push('отметки'); }
-    if (failed.length) showToast(`Настройки сохранены не полностью (не удалось: ${failed.join(', ')})`);
-    else showToast('Настройки сохранены: поля таблиц, почта, параметры «Конфигурации», папки');
-  }
+        saved.__plusFirst = true;
+        saved.__journalColumn = true;
+        await apiPost('api/column-widths', {widths:saved});
+        savedColumnWidths = saved;
+        if (Array.isArray(saved.overstockTable)) state.ovColWidths = [...saved.overstockTable];
+        try { localStorage.setItem(COLUMN_WIDTHS_KEY, JSON.stringify(saved)); } catch (_) {}
+        state.hasUnsavedChanges = true;
+      } catch (err) { failed.push('поля таблиц'); }
+
+      // Всё остальное — одним запросом save-all: параметры конфигурации, почта,
+      // папки сохранения и данные журнала заявок.
+      try {
+        const mail = state.mailSettings || {};
+        const journalObj = {};
+        if (state.orderJournal) {
+          for (const [row, entry] of state.orderJournal) journalObj[row] = entry;
+        }
+        await apiPost('api/settings/save-all', {
+          params: state.report?.params || null,
+          mail: {
+            host: mail.host || '', port: mail.port || 0, username: mail.username || '',
+            password: mail.password || '', from: mail.from || '', useTLS: mail.useTLS || false,
+            copy1: mail.copy1 || '', copy2: mail.copy2 || ''
+          },
+          workbookDir: state.saveWorkbookDir || '',
+          etalonDir: state.saveEtalonDir || '',
+          journalDir: state.saveJournalDir || '',
+          orderJournal: journalObj
+        }, {unabortable:true});
+      } catch (err) { failed.push('почту, параметры, пути и журнал'); }
+
+      // Ручные отметки «+» и свойства номенклатуры.
+      try { await syncProperties(); } catch (err) { failed.push('отметки'); }
+
+      if (failed.length) showToast(`Настройки сохранены не полностью (не удалось: ${failed.join(', ')})`);
+      else showToast('Настройки сохранены: поля таблиц, почта, параметры «Конфигурации», пути, журнал');
+    }
 
   function switchTabUI(tabName) {
     const nextTab = ['table', 'suppliers', 'overstock', 'charts', 'analytics'].includes(tabName) ? tabName : 'table';
@@ -1077,6 +1181,7 @@
       filledOrderScopes: [...state.filledOrderScopes],
       autoFilledQuantities: {...state.autoFilledQuantities},
       orderTransferRows: [...state.orderTransferRows],
+      orderJournal: Object.fromEntries(state.orderJournal),
       extendedOrderSuppliers: [...state.extendedOrderSuppliers],
       highlightedOrderRows: [...state.highlightedOrderRows],
       colFilters: state.colFilters,
@@ -1199,7 +1304,7 @@
     if (el('cntTabOverstock')) el('cntTabOverstock').textContent = '0';
     if (el('paginationInfo')) el('paginationInfo').textContent = 'Ведомость очищена (0 строк)';
     if (el('tableBody')) {
-      el('tableBody').innerHTML = '<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--text-muted)">Ведомость данных очищена — нажмите «Загрузить новую ведомость», «Загрузить сохраненную ведомость» или перетащите файл Ведомости</td></tr>';
+      el('tableBody').innerHTML = '<tr><td colspan="16" style="text-align:center;padding:32px;color:var(--text-muted)">Ведомость данных очищена — нажмите «Загрузить новую ведомость», «Загрузить сохраненную ведомость» или перетащите файл Ведомости</td></tr>';
     }
     if (el('tableFoot')) el('tableFoot').innerHTML = '';
     if (el('warehousesContainer')) el('warehousesContainer').innerHTML = '';
@@ -1312,6 +1417,22 @@
       state.autoFilledQuantities={...(ui.autoFilledQuantities||{})};
       state.orderTransferRows = new Set((ui.orderTransferRows || []).map(Number).filter(n=>state.rowMap.has(n)));
       state.highlightedOrderRows = new Set((ui.highlightedOrderRows || []).map(Number).filter(n=>state.rowMap.has(n)));
+      // Восстановление журнала заявок из uiState
+      if (ui.orderJournal && typeof ui.orderJournal === 'object') {
+        const mj = new Map();
+        for (const [row, entry] of Object.entries(ui.orderJournal)) {
+          mj.set(Number(row), entry);
+        }
+        const byKey = new Map();
+        for (const [row, entry] of mj) {
+          if (entry && entry.sku) {
+            const k = entry.sku + '|' + (entry.warehouse || '');
+            byKey.set(k, entry);
+          }
+        }
+        state.orderJournal = mj;
+        state.orderJournalByKey = byKey;
+      }
       state.staryoMode = !state.unmarkedOnly;
       // Батч-35: отметки по номерам строк восстанавливаются только для той же ведомости;
       // для другой/новой ведомости отметки возвращаются только по товару (артикул+склад).
@@ -2034,12 +2155,13 @@
       <td class="sku-cell"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — копировать)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — копировать)">${esc(it.barcode || '')}</span></td>
       <td class="name-cell" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
+      <td class="journal-cell" data-journal-row="${it.excelRow}">${renderJournalCell(it)}</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
       <td class="num-col col-5digits">${fmtInt(it.sumSalesLast12M)}</td>
       <td class="num-col col-5digits">${fmtStock(it.closingStock)}</td>
       <td class="num-col col-5digits order-cell" onclick="event.stopPropagation()">
         <div class="qty-editor">
-          <input type="text" inputmode="numeric" autocomplete="off" class="${qtyCls}" value="${state.orderTransferRows.has(it.excelRow)?'пер':effQty===0?'':fmtInt(effQty)}" data-qty-row="${it.excelRow}" />
+          <input type="text" autocomplete="off" class="${qtyCls}" value="${textQtyDisplay(it)}" data-qty-row="${it.excelRow}" data-text-row="${it.excelRow}" />
         </div>
       </td>
       <td class="num-col">${fmtMoney(it.purchasePrice)}</td>
@@ -2083,7 +2205,7 @@
       rows[rows.length - tailRemove - 1].insertAdjacentHTML('afterend', html.join(''));
     }
     state.vStart = start; state.vEnd = end;
-    const colspan = state.staryoMode ? 16 : 15;
+    const colspan = state.staryoMode ? 17 : 16;
     const topPx = Math.round(start * rowH), bottomPx = Math.round((total - end) * rowH);
     let topSpacer = tbody.firstElementChild?.classList.contains('virtual-spacer') ? tbody.firstElementChild : null;
     let bottomSpacer = tbody.lastElementChild?.classList.contains('virtual-spacer') && tbody.lastElementChild !== topSpacer ? tbody.lastElementChild : null;
@@ -2253,11 +2375,18 @@
       return;
     }
     track.hidden = false;
-    const thumbHeight = Math.min(trackHeight, Math.max(26, trackHeight * viewportHeight / Math.max(viewportHeight, contentHeight)));
-    const thumbTravel = Math.max(0, trackHeight - thumbHeight);
+    // Стрелки вверх/вниз занимают по ~24px + зазоры, вычитаем их из полезной высоты трека
+    const ARROW_GAP = 4;
+    const ARROW_H = 24;
+    const arrowsTotal = 2 * ARROW_H + 2 * ARROW_GAP; // ~56 px
+    const usableTrackHeight = Math.max(26, trackHeight - arrowsTotal);
+    const thumbHeight = Math.min(usableTrackHeight, Math.max(26, usableTrackHeight * viewportHeight / Math.max(viewportHeight, contentHeight)));
+    const thumbTravel = Math.max(0, usableTrackHeight - thumbHeight);
     const thumbTop = scrollRange ? thumbTravel * container.scrollTop / scrollRange : 0;
     thumb.style.height = `${Math.round(thumbHeight)}px`;
-    thumb.style.top = `${Math.round(thumbTop)}px`;
+    // Отступ от верхней стрелки
+    const thumbOffsetTop = ARROW_H + ARROW_GAP;
+    thumb.style.top = `${Math.round(thumbOffsetTop + thumbTop)}px`;
     thumb.setAttribute('aria-valuemax', String(Math.round(scrollRange)));
     thumb.setAttribute('aria-valuenow', String(Math.round(container.scrollTop)));
   }
@@ -2285,7 +2414,9 @@
       const trackRect = track.getBoundingClientRect();
       const travel = Math.max(1, track.clientHeight - thumb.offsetHeight);
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
-      const position = Math.max(0, Math.min(travel, event.clientY - trackRect.top - thumb.offsetHeight / 2));
+      // Вычитаем отступ верхней стрелки из позиции клика по треку
+      const arrowOffset = 28; // 24px arrow + 4px gap
+      const position = Math.max(0, Math.min(travel, event.clientY - trackRect.top - arrowOffset - thumb.offsetHeight / 2));
       container.scrollTop = Math.round(position / travel * maxScroll);
       syncTableOrderScrollbar();
       event.preventDefault();
@@ -2334,6 +2465,29 @@
       tableScrollbarResizeObserver = new window.ResizeObserver(syncTableOrderScrollbar);
       tableScrollbarResizeObserver.observe(container);
     }
+    const btnUp = el('tableScrollArrowUp');
+    const btnDown = el('tableScrollArrowDown');
+    if (btnUp && btnDown) {
+      const PAGE_STEP = () => Math.max(1, container.clientHeight);
+      const updateArrowState = () => {
+        const atTop = container.scrollTop <= 0;
+        const atBottom = container.scrollTop >= container.scrollHeight - container.clientHeight - 1;
+        btnUp.disabled = atTop;
+        btnDown.disabled = atBottom;
+      };
+      btnUp.addEventListener('click', () => {
+        container.scrollTop = Math.max(0, container.scrollTop - PAGE_STEP());
+        syncTableOrderScrollbar();
+      });
+      btnDown.addEventListener('click', () => {
+        container.scrollTop = Math.min(container.scrollHeight - container.clientHeight, container.scrollTop + PAGE_STEP());
+        syncTableOrderScrollbar();
+      });
+      container.addEventListener('scroll', () => {
+        updateArrowState();
+      }, { passive: true });
+      updateArrowState();
+    }
     requestAnimationFrame(syncTableOrderScrollbar);
   }
 
@@ -2374,7 +2528,7 @@
       const topPx = Math.round(start * rowH);
       const bottomPx = Math.round((total - end) * rowH);
 
-      const fullColspan = state.staryoMode ? 16 : 15;
+      const fullColspan = state.staryoMode ? 17 : 16;
       const parts = [];
       if (topPx > 0) {
         parts.push(`<tr class="virtual-spacer" aria-hidden="true"><td colspan="${fullColspan}" style="height:${topPx}px"></td></tr>`);
@@ -2453,7 +2607,7 @@
     renderTableFooter();
 
     if (slice.length === 0) {
-      const fullColspan = state.staryoMode ? 16 : 15;
+      const fullColspan = state.staryoMode ? 17 : 16;
       state.vStart = 0;
       state.vEnd = 0;
       tbody.innerHTML = `<tr><td colspan="${fullColspan}" style="text-align:center;padding:32px;color:var(--text-muted)">По заданным условиям фильтрации позиций не найдено</td></tr>`;
@@ -3374,6 +3528,43 @@
       if (!value) return;
       copyTextToClipboard(value, isSku ? 'Артикул скопирован' : 'Штрихкод скопирован');
     }, true);
+
+    // Клик по кружочку журнала заявок — переключить статус прихода/ожидания
+    el('tableBody').addEventListener('click', (e) => {
+      const ind = e.target.closest('.journal-indicator');
+      if (!ind) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const cell = ind.closest('td.journal-cell');
+      if (!cell) return;
+      const row = Number(cell.dataset.journalRow);
+      const it = state.rowMap.get(row) || (state.report?.items?.find((x) => x.excelRow === row));
+      if (!it) return;
+      const key = it.sku + '|' + (it.warehouse || '');
+      let je = state.orderJournal?.get(row);
+      if (!je && state.orderJournalByKey) je = state.orderJournalByKey.get(key);
+      if (!je) {
+        je = { sku: it.sku, name: it.name, warehouse: it.warehouse || '', orderCount: 0, arrivedCount: 0, status: 'pending' };
+      }
+      if (je.status === 'arrived') {
+        // Было пришло — теперь отмечаем как заказано но не пришло
+        je.status = 'pending';
+        je.orderCount = (je.orderCount || 0) + 1;
+        je.arrivedCount = Math.max(0, (je.arrivedCount || 0) - 1);
+      } else {
+        // Было ожидание/ничего — отмечаем как пришло
+        je.status = 'arrived';
+        je.arrivedCount = (je.arrivedCount || 0) + 1;
+        je.orderCount = Math.max(0, (je.orderCount || 0) - 1);
+      }
+      je.lastOrderDate = new Date().toISOString().slice(0, 10);
+      if (!state.orderJournal) state.orderJournal = new Map();
+      state.orderJournal.set(row, je);
+      if (state.orderJournalByKey) state.orderJournalByKey.set(key, je);
+      // Перерисовать только эту ячейку
+      cell.innerHTML = renderJournalCell(it);
+      state.hasUnsavedChanges = true;
+    }, true);
     let nameEditQueue = Promise.resolve();
     function applyNameEditResult(env, row, value, input) {
       const returnedItem = env?.report?.items?.find(item => Number(item.excelRow) === row);
@@ -3538,21 +3729,47 @@
       } catch(err) {showToast(`Ошибка выгрузки эталона: ${err.message}`);}
       finally {button.disabled=false;}
     });
-    // Б70: «Указать путь сохранения» — отдельные папки эталона и ведомости.
+    // Б70: «Указать путь сохранения» — папки эталона, ведомости и журнала заявок.
     el('btnSavePaths').addEventListener('click', async () => {
       el('savePathsModal').classList.remove('hidden');
       try {
         const data = await apiGet('api/settings/paths');
         el('savePathEtalon').value = data.etalonCustom ? data.etalonDir : '';
         el('savePathWorkbook').value = data.workbookCustom ? data.workbookDir : '';
+        el('savePathJournal').value = data.journalCustom ? data.journalDir : '';
         el('savePathEtalonHint').textContent = `Сейчас эталон сохраняется: ${data.etalonDir}`;
         el('savePathWorkbookHint').textContent = `Сейчас ведомости сохраняются: ${data.workbookDir}`;
+        el('savePathJournalHint').textContent = `Сейчас журнал заявок сохраняется: ${data.journalDir}`;
+        // Попробуем загрузить журнал из папки журнала, если там есть файл
+        if (data.journalDir) {
+          try {
+            const jd = await apiGet('api/settings/load-journal');
+            if (jd.found && jd.orderJournal) {
+              const mj = new Map();
+              for (const [row, entry] of Object.entries(jd.orderJournal)) mj.set(Number(row), entry);
+              const byKey = new Map();
+              for (const [row, entry] of mj) {
+                if (entry && entry.sku) {
+                  const k = entry.sku + '|' + (entry.warehouse || '');
+                  byKey.set(k, entry);
+                }
+              }
+              state.orderJournal = mj;
+              state.orderJournalByKey = byKey;
+              showToast(`Журнал заявок загружен из папки: ${mj.size} записей`);
+            }
+          } catch (_) {}
+        }
       } catch (err) { showToast(err.message); }
     });
     el('btnSavePathsOk').addEventListener('click', async () => {
       const btn = el('btnSavePathsOk'); btn.disabled = true;
       try {
-        await apiPost('api/settings/paths', {etalonDir: el('savePathEtalon').value.trim(), workbookDir: el('savePathWorkbook').value.trim()}, {unabortable:true});
+        await apiPost('api/settings/paths', {
+          etalonDir: el('savePathEtalon').value.trim(),
+          workbookDir: el('savePathWorkbook').value.trim(),
+          journalDir: el('savePathJournal').value.trim(),
+        }, {unabortable:true});
         el('savePathsModal').classList.add('hidden');
         showToast('Пути сохранения обновлены');
       } catch (err) { showToast(`Не удалось сохранить пути: ${err.message}`); }
@@ -3567,6 +3784,7 @@
     }
     el('btnPickEtalonDir').addEventListener('click', () => pickFolderInto('savePathEtalon', 'Папка сохранения эталона'));
     el('btnPickWorkbookDir').addEventListener('click', () => pickFolderInto('savePathWorkbook', 'Папка сохранения текущей ведомости'));
+    el('btnPickJournalDir').addEventListener('click', () => pickFolderInto('savePathJournal', 'Папка сохранения журнала заявок'));
     el('btnCloseSavePaths').addEventListener('click', () => el('savePathsModal').classList.add('hidden'));
     el('btnSavePathsCancel').addEventListener('click', () => el('savePathsModal').classList.add('hidden'));
 
@@ -4213,11 +4431,11 @@
       exportScanTable(`Неактуальный товар, ${new Date().toLocaleDateString('ru-RU')}.xlsx`, 'Неактуальный товар', headers, rows, [5, 6, 7, 9]);
     });
 
-    el('btnLoadEtalon').addEventListener('click',()=>el('etalonFileInput').click());
+    el('btnLoadJournal').addEventListener('click',()=>el('journalFileInput').click());
     el('etalonFileInput').addEventListener('change',async e=>{
       const file=e.target.files?.[0];if(!file)return;
       const epoch=state.clientEpoch;
-      const button=el('btnLoadEtalon');button.disabled=true;
+      const button=el('btnLoadEtalon') || el('btnPickEtalonFile');if(button)button.disabled=true;
       referenceError='';referenceLoading=true;renderSafetyStatus();
       try {
         await syncProperties();
@@ -4240,7 +4458,38 @@
         renderSafetyStatus();
         showToast(`Ошибка загрузки эталона: ${referenceError}`);
       }
-      finally {referenceLoading=false;renderSafetyStatus();e.target.value='';button.disabled=false;}
+      finally {referenceLoading=false;renderSafetyStatus();e.target.value='';if(button)button.disabled=false;}
+    });
+    el('journalFileInput').addEventListener('change',async e=>{
+      const file=e.target.files?.[0];if(!file)return;
+      const button=el('btnLoadJournal');button.disabled=true;
+      try {
+        const text=await file.text();
+        const data=JSON.parse(text);
+        if(!data || typeof data!=='object')throw new Error('Неверный формат файла журнала');
+        const journal=data.orderJournal||data.journal||data;
+        if(!journal || typeof journal!=='object')throw new Error('В файле не найден журнал заявок');
+        const newJournal=new Map();
+        for(const [row,entry] of Object.entries(journal)){
+          newJournal.set(Number(row),entry);
+        }
+        const byKey=new Map();
+        for(const [row,entry] of newJournal){
+          if(entry && entry.sku){
+            const k=entry.sku+'|'+(entry.warehouse||'');
+            byKey.set(k,entry);
+          }
+        }
+        state.orderJournal=newJournal;
+        state.orderJournalByKey=byKey;
+        applyEnvelopeToJournal(state);
+        showToast(`Журнал заявок загружен: ${newJournal.size} записей`);
+      } catch(err) {
+        showToast(`Ошибка загрузки журнала: ${err.message}`);
+      } finally {
+        button.disabled=false;
+        e.target.value='';
+      }
     });
     el('btnExportRadar').addEventListener('click',async()=>{
       const button=el('btnExportRadar');button.disabled=true;
@@ -5045,7 +5294,7 @@
     el('tableScrollContainer').addEventListener('scroll', onVirtualScroll, { passive: true });
     window.addEventListener('resize', onVirtualScroll, { passive: true });
 
-    async function pushOverrideToServer(rowNum, val, silent = false) {
+    async function pushOverrideToServer(rowNum, val, silent = false, isTransfer = false) {
       if (isClearingDatabase || !state.report) { state.pendingOverrides.delete(rowNum); return; }
       const reqEpoch = state.clientEpoch;
       state.pendingOverrides.set(rowNum, val);
@@ -5053,7 +5302,7 @@
       try {
         // Неабортируемо: сброс активных запросов (загрузка ведомости/эталона) не должен
         // оставлять количество несохранённым — иначе блокируется «Очистить» у поставщика.
-        const env = await apiPost('api/override', { excelRow: rowNum, value: val }, { unabortable: true });
+        const env = await apiPost('api/override', { excelRow: rowNum, value: val, transfer: isTransfer }, { unabortable: true });
         if (state.pendingOverrides.get(rowNum) === val) {
           state.pendingOverrides.delete(rowNum);
         }
@@ -5213,7 +5462,7 @@
     }, true);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && supplierSwapRow !== null) { hideSupplierSwapPopover(); } });
 
-    function updateRowSumLive(rowNum, qty) {
+    function updateRowSumLive(rowNum, qty, text) {
       delete state.autoFilledQuantities[rowNum];
       if (!state.report?.items) return;
       const it = state.rowMap.get(rowNum) || state.report.items.find((x) => x.excelRow === rowNum);
@@ -5239,7 +5488,10 @@
         sumCell.style.fontWeight = lineSum > 0 ? '700' : '400';
       }
       const inp = tbody?.querySelector(`input[data-qty-row="${rowNum}"]`);
-      if (inp) inp.classList.toggle('has-order', qty > 0);
+      if (inp) {
+        inp.classList.toggle('has-order', qty > 0);
+        if (text !== undefined) inp.value = text;
+      }
 
       scheduleRowSummaryRefresh();
     }
@@ -5264,16 +5516,17 @@
       inp.dataset.dirty = '0';
       const rowNum = Number(inp.dataset.qtyRow);
       const val = parseQtyInput(inp.value);
-      inp.value = state.orderTransferRows.has(rowNum)?'пер':val===0?'':fmtInt(val);
+      const isTransfer = state.orderTransferRows.has(rowNum);
+      inp.value = isTransfer?'преброс':val===0?'':fmtInt(val);
       state.selectedExcelRow = rowNum;
       renderCurrentSupplier();
       const useFastSilent = (Number(state.report?.params?.budgetCap) || 0) <= 0;
       if (useFastSilent) {
         // Подсветка остаётся и после подтверждения заказа.
-        await pushOverrideToServer(rowNum, val, true);
-        showToast(`Заказ обновлён: ${fmtInt(val)}`);
+        await pushOverrideToServer(rowNum, val, true, isTransfer);
+        showToast(`Заказ обновлён: ${isTransfer?'преброс':fmtInt(val)}`);
       } else {
-        await pushOverrideToServer(rowNum, val, false);
+        await pushOverrideToServer(rowNum, val, false, isTransfer);
       }
     }
 
@@ -5467,7 +5720,7 @@
         inp.value = inp.dataset.origVal ?? (prevQty===0?'':fmtInt(prevQty));
         inp.dataset.freshEdit = '1';
         inp.dataset.dirty = '0';
-        if(inp.value==='пер')state.orderTransferRows.add(rowNum);else state.orderTransferRows.delete(rowNum);
+        if(inp.value==='преброс')state.orderTransferRows.add(rowNum);else state.orderTransferRows.delete(rowNum);
         updateRowSumLive(rowNum, prevQty);
         inp.blur();
         return;
@@ -5500,10 +5753,10 @@
       inp.dataset.freshEdit = '0';
       inp.dataset.dirty = '1';
       const digits = inp.value.replace(/[^\d]/g, '');
-      const transfer=inp.value.includes('*') || inp.value.trim().toLowerCase()==='пер';
+      const transfer=inp.value.includes('*') || inp.value.trim().toLowerCase()==='преброс';
       const row=Number(inp.dataset.qtyRow);
       if(transfer)state.orderTransferRows.add(row);else state.orderTransferRows.delete(row);
-      const formatted = transfer?'пер':digits === '' || Number(digits)===0 ? '' : Number(digits).toLocaleString('ru-RU');
+      const formatted = transfer?'преброс':digits === '' || Number(digits)===0 ? '' : Number(digits).toLocaleString('ru-RU');
       if (inp.value !== formatted) inp.value = formatted;
       const rowNum = Number(inp.dataset.qtyRow);
       const val = parseQtyInput(formatted);
@@ -5511,7 +5764,7 @@
       updateRowSumLive(rowNum, val);
       clearTimeout(liveOverrideTimer);
       liveOverrideTimer = setTimeout(() => {
-        pushOverrideToServer(rowNum, val, true);
+        pushOverrideToServer(rowNum, val, true, transfer);
       }, 280);
     });
 
@@ -6142,7 +6395,7 @@
   const filterIcon = '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14L10 8v5l-4 2V8z"/></svg>';
   const caretIcon = '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M3 6h10l-5 5z"/></svg>';
   function excelValue(it, key) {
-    if(key==='finalOrderQty' && state.orderTransferRows.has(it.excelRow))return 'пер';
+    if(key==='finalOrderQty' && state.orderTransferRows.has(it.excelRow))return 'преброс';
     if(key==='finalOrderQty' && !Number(it.finalOrderQty) && state.highlightedOrderRows.has(it.excelRow))return 'Рекомендовано';
     if (key === 'plus') return state.staryoRows.has(it.excelRow) ? '✓' : '';
     if (key === 'unit') return 'шт.';
@@ -6548,6 +6801,29 @@
       savedColumnWidths = fields.widths || {};
       const env = await apiGet('api/state');
       applyEnvelope(env, { initialBoot: true });
+      // Восстановить все настройки программы: почту, пути, журнал заявок.
+      try {
+        const all = await apiGet('api/settings/load-all');
+        if (all.params) state.reportParams = all.params;
+        if (all.mail) state.mailSettings = all.mail;
+        if (all.workbookDir !== undefined) state.saveWorkbookDir = all.workbookDir;
+        if (all.etalonDir !== undefined) state.saveEtalonDir = all.etalonDir;
+        if (all.journalDir !== undefined) state.saveJournalDir = all.journalDir;
+        if (all.journalFound && all.orderJournal) {
+          const mj = new Map();
+          for (const [row, entry] of Object.entries(all.orderJournal)) mj.set(Number(row), entry);
+          const byKey = new Map();
+          for (const [row, entry] of mj) {
+            if (entry && entry.sku) {
+              const k = entry.sku + '|' + (entry.warehouse || '');
+              byKey.set(k, entry);
+            }
+          }
+          state.orderJournal = mj;
+          state.orderJournalByKey = byKey;
+          showToast(`Журнал заявок восстановлен: ${mj.size} записей`);
+        }
+      } catch (err) { /* настройки ещё не сохранялись — это нормально */ }
       // «Режим планирования» при загрузке программы всегда свёрнут.
       paramsBodyUserManaged = false;syncPlanningChrome(false, false);
       if (state.report) {await syncProperties().catch(err=>showToast(err.message));clearTimeout(historyTimer);await recordActionHistory();}

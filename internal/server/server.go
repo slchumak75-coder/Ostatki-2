@@ -190,12 +190,6 @@ func (s *AppServer) LoadWorkbookFromPath(filePath string) error {
 	s.lastSavedAt = ""
 	s.params = s.preferredParamsLocked()
 	s.report = forecast.CalculateExplicit(s.wb, s.params, s.overrides, excludedRows)
-	// Подмены поставщиков, сохранённые для этого файла ведомости, восстанавливаются
-	// из хранилища свойств: текущий поставщик строки — из хранилища, исходный —
-	// в supplierOriginals (клиент окрасит «+» при несовпадении).
-	if err := s.applyStoredSupplierOverridesLocked(); err != nil {
-		fmt.Fprintf(os.Stderr, "Подмены поставщиков при загрузке ведомости: %v\n", err)
-	}
 	return nil
 }
 
@@ -241,11 +235,6 @@ func (s *AppServer) LoadWorkbookFromBytes(raw []byte, fileName string) error {
 	s.params = p
 	s.report = rep
 	s.dirtySinceSave = false
-	// Подмены поставщиков, сохранённые для этого файла ведомости, восстанавливаются
-	// из хранилища свойств (см. LoadWorkbookFromPath).
-	if err := s.applyStoredSupplierOverridesLocked(); err != nil {
-		fmt.Fprintf(os.Stderr, "Подмены поставщиков при загрузке ведомости из байтов: %v\n", err)
-	}
 	return nil
 }
 
@@ -319,49 +308,31 @@ func (s *AppServer) StartDesktopWatchdog(idleTimeout time.Duration) {
 
 func (s *AppServer) triggerShutdown() {
 	s.shutdownOnce.Do(func() {
-		s.saveOnShutdownLocked()
-	})
-	s.closeShutdownChan()
-}
-
-// saveOnShutdownLocked выполняет сохранение свойств и несохранённых правок
-// ведомости при выходе. Вызывается только один раз через shutdownOnce.
-func (s *AppServer) saveOnShutdownLocked() {
-	s.mu.Lock()
-	if s.propertiesLoaded {
-		dir, err := s.propertiesDirLocked()
-		if err == nil {
-			_, err = s.savePropertiesLocked(dir)
+		s.mu.Lock()
+		if s.propertiesLoaded {
+			dir, err := s.propertiesDirLocked()
+			if err == nil {
+				_, err = s.savePropertiesLocked(dir)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Сохранение свойств при выходе: %v\n", err)
+			}
 		}
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Сохранение свойств при выходе: %v\n", err)
+		// Батч-38: несохранённые правки ведомости (заказы, параметры, замены
+		// поставщиков) не должны пропадать при закрытии окна крестиком или
+		// завершении процесса: страница в этот момент уже не отвечает и
+		// клиентское сохранение (кнопка «Сохранить» в диалоге) не выполняется.
+		if s.dirtySinceSave && s.wb != nil && s.report != nil && len(s.rawXLSX) > 0 {
+			res, err := s.saveDatabaseCoreLocked()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Автосохранение ведомости при закрытии: %v\n", err)
+			} else {
+				fmt.Fprintf(os.Stderr, "Ведомость сохранена при закрытии: %s (%s)\n", res.FileName, res.FilePath)
+			}
 		}
-	}
-	// Батч-38: несохранённые правки ведомости (заказы, параметры, замены
-	// поставщиков) не должны пропадать при закрытии окна крестиком или
-	// завершении процесса: страница в этот момент уже не отвечает и
-	// клиентское сохранение (кнопка «Сохранить» в диалоге) не выполняется.
-	if s.dirtySinceSave && s.wb != nil && s.report != nil && len(s.rawXLSX) > 0 {
-		res, err := s.saveDatabaseCoreLocked()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Автосохранение ведомости при закрытии: %v\n", err)
-		} else {
-			fmt.Fprintf(os.Stderr, "Ведомость сохранена при закрытии: %s (%s)\n", res.FileName, res.FilePath)
-		}
-	}
-	s.mu.Unlock()
-}
-
-// closeShutdownChan закрывает shutdownCh, чтобы main.go завершил процесс.
-// Может вызываться повторно — безопасно даже если канал уже закрыт.
-func (s *AppServer) closeShutdownChan() {
-	defer func() { _ = recover() }()
-	select {
-	case <-s.shutdownCh:
-		// уже закрыт
-	default:
+		s.mu.Unlock()
 		close(s.shutdownCh)
-	}
+	})
 }
 
 // Shutdown инициирует завершение: сохранение свойств и несохранённых правок
@@ -404,6 +375,9 @@ func (s *AppServer) Handler() http.Handler {
 	mux.HandleFunc("/api/settings/paths", s.handleSavePaths)
 	mux.HandleFunc("/api/settings/mail", s.handleMailSettings)
 	mux.HandleFunc("/api/settings/save-all", s.handleSaveAllSettings)
+	mux.HandleFunc("/api/settings/save-journal", s.handleSaveJournal)
+	mux.HandleFunc("/api/settings/load-journal", s.handleLoadJournal)
+	mux.HandleFunc("/api/settings/load-all", s.handleLoadAllSettings)
 	mux.HandleFunc("/api/settings/mail-test", s.handleMailTest)
 	mux.HandleFunc("/api/settings/pick-folder", s.handlePickFolder)
 	mux.HandleFunc("/api/settings/pick-file", s.handlePickFile)

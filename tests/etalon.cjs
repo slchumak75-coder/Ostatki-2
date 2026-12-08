@@ -35,7 +35,8 @@ const blobText=blob=>new Promise((resolve,reject)=>{const reader=new w.FileReade
  assert.equal(d.getElementById('btnBackupEtalon'),null,'Б41: резервная копия удалена');
  assert.ok(d.getElementById('etalonFileInput').accept.includes('.json'));
  assert.equal(d.getElementById('btnFillOrder'),null,'Б55: «Сделать автозаказ» убрана');
- assert.equal(d.getElementById('btnLoadEtalon').nextElementSibling.id,'btnImportOrder');
+ assert.equal(d.getElementById('btnLoadEtalon'),null,'The direct etalon button was replaced by the upload-choice dialog');
+ assert.equal(d.getElementById('btnLoadJournal').nextElementSibling.id,'btnImportOrder');
  assert.equal(d.getElementById('btnImportOrder').nextElementSibling.id,'btnHighlightOrder');
  assert.equal(d.getElementById('btnHighlightOrder').nextElementSibling.id,'btnOrderHint');
  assert.equal(d.getElementById('btnOrderHint').nextElementSibling.id,'btnAppExit','Б78: «Выход» в шапке перед «Параметры»');
