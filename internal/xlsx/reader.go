@@ -213,6 +213,7 @@ func ParseBytes(raw []byte, fileName string) (*model.WorkbookData, error) {
 	}
 	wb.NameCol = colName
 	wb.SKUCol = colSKU
+	wb.BarcodeCol = colBarcode
 	wb.PurchasePriceCol = colPrice
 	wb.OrderCol = colOrder
 	if wb.OrderHeader == "" && colOrder < len(headerCells) {

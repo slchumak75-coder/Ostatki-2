@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // StockBaseItem — одна позиция из «Экспорт тд комплект.xlsx».
@@ -20,7 +21,9 @@ type StockBaseItem struct {
 }
 
 // ParseStockBaseBytes читает справочник по заголовкам name, vendor_code,
-// price_wholesale и warehouse_all, не завися от порядка столбцов.
+// price_wholesale и warehouse_all, не завися от порядка столбцов. Если экспорт
+// содержит столбец поставщика, в базу включается только номенклатура ТД Комплект;
+// файлы без такого столбца считаются готовым экспортом одного поставщика.
 func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("пустой файл базы товаров")
@@ -50,10 +53,10 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 	}
 
 	headerRow := -1
-	nameCol, vendorCodeCol, priceCol, warehouseAllCol := 0, 0, 0, 0
+	nameCol, vendorCodeCol, priceCol, warehouseAllCol, supplierCol := 0, 0, 0, 0, 0
 	for i, row := range rows {
 		for col, value := range row.cells {
-			switch strings.ToLower(strings.TrimSpace(value)) {
+			switch normalizeStockBaseHeader(value) {
 			case "name":
 				nameCol = col
 			case "vendor_code":
@@ -62,13 +65,15 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 				priceCol = col
 			case "warehouse_all":
 				warehouseAllCol = col
+			case "supplier", "supplier name", "supplier_name", "last supplier", "last supplier name", "last_supplier", "last_supplier_name", "поставщик", "последний поставщик":
+				supplierCol = col
 			}
 		}
 		if nameCol > 0 && vendorCodeCol > 0 && priceCol > 0 && warehouseAllCol > 0 {
 			headerRow = i
 			break
 		}
-		nameCol, vendorCodeCol, priceCol, warehouseAllCol = 0, 0, 0, 0
+		nameCol, vendorCodeCol, priceCol, warehouseAllCol, supplierCol = 0, 0, 0, 0, 0
 	}
 	if headerRow < 0 {
 		return nil, fmt.Errorf("в базе не найдены столбцы name, vendor_code, price_wholesale, warehouse_all")
@@ -79,6 +84,9 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 		name := strings.TrimSpace(row.cellAt(nameCol))
 		vendorCode := strings.TrimSpace(row.cellAt(vendorCodeCol))
 		warehouseAll := strings.TrimSpace(row.cellAt(warehouseAllCol))
+		if supplierCol > 0 && !IsTDKomplektSupplier(row.cellAt(supplierCol)) {
+			continue
+		}
 		if name == "" && vendorCode == "" {
 			continue
 		}
@@ -96,9 +104,30 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 		})
 	}
 	if len(items) == 0 {
+		if supplierCol > 0 {
+			return nil, fmt.Errorf("в базе нет номенклатуры поставщика «ТД Комплект»")
+		}
 		return nil, fmt.Errorf("в базе товаров нет строк с наименованием или артикулом")
 	}
 	return items, nil
+}
+
+func normalizeStockBaseHeader(value string) string {
+	value = strings.ReplaceAll(value, "\u00a0", " ")
+	return strings.ToLower(strings.Join(strings.Fields(value), " "))
+}
+
+// IsTDKomplektSupplier reports whether a supplier label identifies ТД Комплект.
+// It is shared by catalog parsing and statement-row validation so both sides of
+// the comparison use the same supplier rule.
+func IsTDKomplektSupplier(value string) bool {
+	var normalized strings.Builder
+	for _, r := range strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "ё", "е")) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			normalized.WriteRune(r)
+		}
+	}
+	return strings.Contains(normalized.String(), "тдкомплект")
 }
 
 func stockBaseHasStock(raw string) bool {

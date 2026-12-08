@@ -34,6 +34,7 @@
     stockSearchProducts: [],
     stockBaseMode: false,
     stockBaseLoading: false,
+    stockBaseFileName: '',
     stockBaseRecords: [],
     stockBaseByArticle: new Map(),
     stockBaseByName: new Map(),
@@ -2794,6 +2795,10 @@
     }
     return Math.min(99,Math.round(200*overlap/Math.max(1,a.tokens.size+b.tokens.size)));
   }
+  function isTDKomplektSupplier(value){
+    const normalized=String(value||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'');
+    return normalized.includes('тдкомплект');
+  }
   function stockBaseArticleKey(value){
     return String(value||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]/gu,'');
   }
@@ -2834,6 +2839,7 @@
     const cache=state.stockBaseMatchCache;
     if(cache.size>10000)cache.clear();
     for(const item of state.report?.items||[]){
+      if(!isTDKomplektSupplier(item.supplier))continue;
       const signature=stockNameSignature(item.name),articleKey=stockBaseArticleKey(item.sku),key=JSON.stringify([state.stockSimilarityPercent,articleKey,signature.name]);
       let available=cache.get(key);
       if(available===undefined){available=stockBaseHasAvailableMatch(item);cache.set(key,available);}
@@ -2887,7 +2893,11 @@
     baseButton.disabled=state.stockBaseLoading;
     baseButton.textContent=state.stockBaseLoading?'Загрузка…':'База';
     baseButton.setAttribute('aria-pressed',String(state.stockBaseMode));
-    baseButton.title=state.stockBaseMode?'Отключить сверку с базой товаров':'Сверить ведомость с файлом «Экспорт тд комплект.xlsx»';
+    const baseName=state.stockBaseFileName||'Экспорт тд комплект.xlsx';
+    baseButton.title=state.stockBaseMode?`Отключить сверку с базой «${baseName}»`:`Сверить ведомость с базой «${baseName}» поставщика ТД Комплект`;
+    const uploadButton=el('btnUploadStockBase');
+    uploadButton.disabled=state.stockBaseLoading;
+    uploadButton.title=state.stockBaseFileName?`Текущая база: «${state.stockBaseFileName}». Нажмите, чтобы загрузить другую XLSX-базу ТД Комплект`:'Загрузить XLSX-базу товаров поставщика ТД Комплект';
   }
   function refreshStockBasePresentation(){
     const anchor=state.filteredItems.length?captureTableAnchor():null;
@@ -2906,13 +2916,36 @@
       if(!state.stockBaseRecords.length){
         const result=await apiGet('api/stock-base/catalog');
         if(!Array.isArray(result.items)||!result.items.length)throw new Error('База товаров пуста');
+        state.stockBaseFileName=String(result.fileName||state.stockBaseFileName||'Экспорт тд комплект.xlsx');
         prepareStockBaseCatalog(result.items);
       }
       if(!state.report)throw new Error('Ведомость больше не загружена');
       state.stockBaseMode=true;reconcileStockBaseAgainstReport();hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();
-      showToast(`Сверка завершена: ${state.stockBaseUnavailableRows.size} позиций без наличия в базе`);
+      showToast(`Сверка ТД Комплект завершена: ${state.stockBaseUnavailableRows.size} позиций без наличия в базе`);
     }catch(err){showToast(`Не удалось сверить с базой: ${err.message}`);}
     finally{state.stockBaseLoading=false;syncStockSearchControls();}
+  }
+  async function uploadStockBaseFile(file){
+    if(!file)return;
+    const button=el('btnUploadStockBase');
+    const fileName=String(file.name||'Загруженная база.xlsx');
+    if(!/\.xlsx$/i.test(fileName)){showToast('Выберите базу в формате XLSX');return;}
+    if(button.disabled)return;
+    const wasBaseMode=state.stockBaseMode;
+    const form=new FormData();form.append('file',file,fileName);
+    button.disabled=true;button.textContent='Загрузка…';
+    try{
+      const response=await fetch('api/stock-base/upload',{method:'POST',headers:{Accept:'application/json'},cache:'no-store',body:form});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||`Ошибка HTTP ${response.status}`);
+      state.stockBaseFileName=String(result.fileName||fileName);
+      state.stockBaseRecords=[];state.stockBaseByArticle.clear();state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseMatchCache.clear();
+      state.stockBaseUnavailableRows.clear();hideWarehouseStock();
+      if(wasBaseMode){state.stockBaseMode=false;syncStockSearchControls();refreshStockBasePresentation();}
+      if(wasBaseMode&&state.report)await toggleStockBaseMode();
+      showToast(`База «${state.stockBaseFileName}» загружена: ${Number(result.items)||0} позиций поставщика ТД Комплект`);
+    }catch(err){showToast(`Не удалось загрузить базу: ${err.message}`);}
+    finally{button.disabled=false;button.textContent='Загрузить базу';syncStockSearchControls();}
   }
   async function replaceWithStockBaseProduct(excelRow,catalogId,button){
     if(!state.stockBaseMode||!excelRow||!catalogId)return;
@@ -4800,6 +4833,8 @@
     el('btnStockHintsOff').addEventListener('click',event=>{event.stopPropagation();state.stockHintsDisabled=!state.stockHintsDisabled;state.hasUnsavedChanges=true;syncStockSearchControls();hideWarehouseStock();});
     el('btnStockSearchMode').addEventListener('click',()=>{if(state.stockHintsDisabled||state.stockBaseMode)return;state.stockSearchMode=state.stockSearchMode==='other'?'similar':'other';state.hasUnsavedChanges=true;syncStockSearchControls();hideWarehouseStock();});
     el('btnStockBaseMode').addEventListener('click',toggleStockBaseMode);
+    el('btnUploadStockBase').addEventListener('click',()=>el('stockBaseFileInput').click());
+    el('stockBaseFileInput').addEventListener('change',event=>{uploadStockBaseFile(event.target.files?.[0]);event.target.value='';});
     const stockPop=el('warehouseStockPopover');
     stockPop.addEventListener('click',event=>{
       const choice=event.target.closest('[data-stock-base-product]');

@@ -58,4 +58,7 @@ func TestParseBarcodeFromKodColumn(t *testing.T) {
 	if it.SKU != "ART-1" || it.Barcode != "0460001234567" {
 		t.Fatalf("sku=%q barcode=%q", it.SKU, it.Barcode)
 	}
+	if wb.BarcodeCol != 4 {
+		t.Fatalf("BarcodeCol=%d, want 4", wb.BarcodeCol)
+	}
 }

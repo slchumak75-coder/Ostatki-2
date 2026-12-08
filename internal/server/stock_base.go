@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -15,11 +19,13 @@ import (
 	"github.com/slchumak75-sketch/Ostatki-2/internal/xlsx"
 )
 
-// База лежит в репозитории и вшивается в программу: после сборки приложению
-// не требуется доступ к GitHub или к исходной папке проекта.
+// Встроенная база остаётся запасным вариантом; загруженная пользователем база
+// хранится отдельно в каталоге данных приложения.
 //
 //go:embed "data/Экспорт тд комплект.xlsx"
 var embeddedStockBase embed.FS
+
+const maxStockBaseUploadBytes = 64 << 20
 
 var stockBaseCache struct {
 	once  sync.Once
@@ -27,11 +33,17 @@ var stockBaseCache struct {
 	err   error
 }
 
+type stockBaseFileMetadata struct {
+	FileName string `json:"fileName"`
+}
+
 type stockBaseSubstitution struct {
-	OriginalSKU   string  `json:"originalSku"`
-	CurrentSKU    string  `json:"currentSku"`
-	OriginalPrice float64 `json:"originalPrice"`
-	CurrentPrice  float64 `json:"currentPrice"`
+	OriginalSKU     string  `json:"originalSku"`
+	CurrentSKU      string  `json:"currentSku"`
+	OriginalBarcode string  `json:"originalBarcode,omitempty"`
+	CurrentBarcode  string  `json:"currentBarcode,omitempty"`
+	OriginalPrice   float64 `json:"originalPrice"`
+	CurrentPrice    float64 `json:"currentPrice"`
 }
 
 type stockBaseReplaceRequest struct {
@@ -51,18 +63,202 @@ func loadStockBaseCatalog() ([]xlsx.StockBaseItem, error) {
 	return stockBaseCache.items, stockBaseCache.err
 }
 
+func cloneStockBaseItems(items []xlsx.StockBaseItem) []xlsx.StockBaseItem {
+	return append([]xlsx.StockBaseItem(nil), items...)
+}
+
+func (s *AppServer) stockBaseStoragePaths() (string, string, error) {
+	s.mu.RLock()
+	customDir := strings.TrimSpace(s.customSaveDir)
+	s.mu.RUnlock()
+
+	var dir string
+	if customDir != "" {
+		dir = filepath.Join(customDir, "stock-base")
+	} else {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return "", "", fmt.Errorf("не удалось определить каталог пользовательских данных: %w", err)
+		}
+		dir = filepath.Join(configDir, "Ostatki2", "stock-base")
+	}
+	return filepath.Join(dir, "uploaded.xlsx"), filepath.Join(dir, "metadata.json"), nil
+}
+
+func stockBaseDisplayFileName(value string) string {
+	value = strings.TrimSpace(strings.ReplaceAll(value, "\\", "/"))
+	name := filepath.Base(value)
+	if name == "" || name == "." || name == "/" {
+		return "Загруженная база.xlsx"
+	}
+	return name
+}
+
+func writeStockBaseFileAtomically(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".stock-base-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := file.Name()
+	defer os.Remove(tmpPath)
+	if _, err = file.Write(raw); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err = file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
+}
+
+func (s *AppServer) storeUploadedStockBase(raw []byte, fileName string, items []xlsx.StockBaseItem) error {
+	s.stockBaseMu.Lock()
+	defer s.stockBaseMu.Unlock()
+
+	filePath, metadataPath, err := s.stockBaseStoragePaths()
+	if err != nil {
+		return err
+	}
+	metadata, err := json.Marshal(stockBaseFileMetadata{FileName: fileName})
+	if err != nil {
+		return err
+	}
+	if err = writeStockBaseFileAtomically(filePath, raw); err != nil {
+		return fmt.Errorf("не удалось сохранить загруженную базу: %w", err)
+	}
+	if err = writeStockBaseFileAtomically(metadataPath, metadata); err != nil {
+		return fmt.Errorf("не удалось сохранить имя загруженной базы: %w", err)
+	}
+	s.stockBaseItems = cloneStockBaseItems(items)
+	s.stockBaseFileName = fileName
+	s.stockBaseCatalogLoaded = true
+	return nil
+}
+
+func (s *AppServer) stockBaseCatalogSnapshot() ([]xlsx.StockBaseItem, string, error) {
+	s.stockBaseMu.RLock()
+	if s.stockBaseCatalogLoaded {
+		items, fileName := cloneStockBaseItems(s.stockBaseItems), s.stockBaseFileName
+		s.stockBaseMu.RUnlock()
+		return items, fileName, nil
+	}
+	s.stockBaseMu.RUnlock()
+
+	s.stockBaseMu.Lock()
+	defer s.stockBaseMu.Unlock()
+	if s.stockBaseCatalogLoaded {
+		return cloneStockBaseItems(s.stockBaseItems), s.stockBaseFileName, nil
+	}
+
+	filePath, metadataPath, pathErr := s.stockBaseStoragePaths()
+	if pathErr == nil {
+		raw, readErr := os.ReadFile(filePath)
+		if readErr == nil {
+			items, parseErr := xlsx.ParseStockBaseBytes(raw)
+			if parseErr != nil {
+				return nil, "", fmt.Errorf("не удалось прочитать сохранённую базу товаров: %w", parseErr)
+			}
+			fileName := "Загруженная база.xlsx"
+			if metadataRaw, metaErr := os.ReadFile(metadataPath); metaErr == nil {
+				var metadata stockBaseFileMetadata
+				if json.Unmarshal(metadataRaw, &metadata) == nil && strings.TrimSpace(metadata.FileName) != "" {
+					fileName = stockBaseDisplayFileName(metadata.FileName)
+				}
+			}
+			s.stockBaseItems = items
+			s.stockBaseFileName = fileName
+			s.stockBaseCatalogLoaded = true
+			return cloneStockBaseItems(items), fileName, nil
+		}
+		if !os.IsNotExist(readErr) {
+			return nil, "", fmt.Errorf("не удалось прочитать сохранённую базу товаров: %w", readErr)
+		}
+	}
+
+	items, err := loadStockBaseCatalog()
+	if err != nil {
+		return nil, "", err
+	}
+	s.stockBaseItems = cloneStockBaseItems(items)
+	s.stockBaseFileName = "Экспорт тд комплект.xlsx"
+	s.stockBaseCatalogLoaded = true
+	return cloneStockBaseItems(items), s.stockBaseFileName, nil
+}
+
 func (s *AppServer) handleStockBaseCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "требуется метод GET")
 		return
 	}
 	s.touchHeartbeat()
-	items, err := loadStockBaseCatalog()
+	items, fileName, err := s.stockBaseCatalogSnapshot()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"items": items})
+	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"items": items, "fileName": fileName})
+}
+
+func (s *AppServer) handleStockBaseUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "требуется метод POST")
+		return
+	}
+	s.touchHeartbeat()
+	r.Body = http.MaxBytesReader(w, r.Body, maxStockBaseUploadBytes+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+		status := http.StatusBadRequest
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, "не удалось прочитать файл базы: "+err.Error())
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "выберите XLSX-файл базы")
+		return
+	}
+	defer file.Close()
+	fileName := stockBaseDisplayFileName(header.Filename)
+	if !strings.EqualFold(filepath.Ext(fileName), ".xlsx") {
+		writeError(w, http.StatusBadRequest, "база должна быть файлом .xlsx")
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, maxStockBaseUploadBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "не удалось прочитать XLSX-файл: "+err.Error())
+		return
+	}
+	if int64(len(raw)) > maxStockBaseUploadBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "размер базы превышает 64 МБ")
+		return
+	}
+	items, err := xlsx.ParseStockBaseBytes(raw)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "не удалось разобрать XLSX базы: "+err.Error())
+		return
+	}
+	if err = s.storeUploadedStockBase(raw, fileName, items); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"fileName": fileName, "items": len(items)})
 }
 
 func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +276,7 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "неверная строка ведомости или базы")
 		return
 	}
-	catalog, err := loadStockBaseCatalog()
+	catalog, _, err := s.stockBaseCatalogSnapshot()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -113,6 +309,11 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "строка ведомости не найдена")
 		return
 	}
+	if !xlsx.IsTDKomplektSupplier(s.wb.Items[idx].Supplier) {
+		s.mu.Unlock()
+		writeError(w, http.StatusBadRequest, "сверка с базой доступна только для поставщика «ТД Комплект»")
+		return
+	}
 	nameCol := s.wb.NameCol
 	if nameCol <= 0 {
 		nameCol = 4
@@ -125,6 +326,7 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 	if priceCol <= 0 {
 		priceCol = 9
 	}
+	barcodeCol := s.wb.BarcodeCol
 	row := req.ExcelRow
 	name := strings.TrimSpace(selected.Name)
 	vendorCode := strings.TrimSpace(selected.VendorCode)
@@ -133,19 +335,6 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "в ведомости не удалось определить отдельные колонки названия, артикула и цены")
 		return
 	}
-	updated, err := xlsx.WriteCellOverridesLossless(s.rawXLSX,
-		map[int]map[int]string{
-			nameCol: {row: name},
-			skuCol:  {row: vendorCode},
-		},
-		map[int]map[int]float64{priceCol: {row: selected.PriceWholesale}},
-	)
-	if err != nil {
-		s.mu.Unlock()
-		writeError(w, http.StatusInternalServerError, "не удалось обновить строку в XLSX: "+err.Error())
-		return
-	}
-
 	// Пересчитываем и собираем новую книгу отдельно, не меняя объект, который
 	// могут читать фоновые расчёты других запросов. Commit выполняется только
 	// если исходные данные не изменились за время пересчёта.
@@ -172,17 +361,41 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 	sub, tracked := stockBaseSubstitutions[row]
 	if !tracked {
 		sub.OriginalSKU = item.SKU
+		sub.OriginalBarcode = item.Barcode
 		sub.OriginalPrice = item.PurchasePrice
 	}
 	sub.CurrentSKU = vendorCode
 	sub.CurrentPrice = selected.PriceWholesale
-	if sub.CurrentSKU == sub.OriginalSKU && sub.CurrentPrice == sub.OriginalPrice {
+	if vendorCode == sub.OriginalSKU {
+		sub.CurrentBarcode = sub.OriginalBarcode
+	} else {
+		// Штрихкод относится к прежнему артикулу и не должен оставаться у замены.
+		sub.CurrentBarcode = ""
+	}
+	barcode := sub.CurrentBarcode
+	if sub.CurrentSKU == sub.OriginalSKU && sub.CurrentPrice == sub.OriginalPrice && sub.CurrentBarcode == sub.OriginalBarcode {
 		delete(stockBaseSubstitutions, row)
 	} else {
 		stockBaseSubstitutions[row] = sub
 	}
+	textValues := map[int]map[int]string{
+		nameCol: {row: name},
+		skuCol:  {row: vendorCode},
+	}
+	if barcodeCol > 0 {
+		textValues[barcodeCol] = map[int]string{row: barcode}
+	}
+	updated, err := xlsx.WriteCellOverridesLossless(rawSnapshot, textValues,
+		map[int]map[int]float64{priceCol: {row: selected.PriceWholesale}},
+	)
+	if err != nil {
+		s.mu.Unlock()
+		writeError(w, http.StatusInternalServerError, "не удалось обновить строку в XLSX: "+err.Error())
+		return
+	}
 	item.Name = name
 	item.SKU = vendorCode
+	item.Barcode = barcode
 	item.PurchasePrice = selected.PriceWholesale
 
 	overrides := make(map[int]int, len(s.overrides))
@@ -248,9 +461,9 @@ func (s *AppServer) stockBaseSubstitutionsCopyLocked() map[int]stockBaseSubstitu
 	return out
 }
 
-// applyStockBaseSubstitutionsLocked restores the article and price values kept
-// by the action-history snapshot. Nomenclature text is restored separately by
-// applyNameOverridesLocked.
+// applyStockBaseSubstitutionsLocked restores article, barcode and price values
+// kept by the action-history snapshot. Nomenclature text is restored separately
+// by applyNameOverridesLocked.
 func (s *AppServer) applyStockBaseSubstitutionsLocked(substitutions map[int]stockBaseSubstitution) error {
 	if s.wb == nil {
 		if len(substitutions) != 0 {
@@ -269,11 +482,21 @@ func (s *AppServer) applyStockBaseSubstitutionsLocked(substitutions map[int]stoc
 	if priceCol <= 0 {
 		priceCol = 9
 	}
+	barcodeCol := s.wb.BarcodeCol
 	setSKU := func(row int, value string) {
 		if textValues[skuCol] == nil {
 			textValues[skuCol] = make(map[int]string)
 		}
 		textValues[skuCol][row] = value
+	}
+	setBarcode := func(row int, value string) {
+		if barcodeCol <= 0 {
+			return
+		}
+		if textValues[barcodeCol] == nil {
+			textValues[barcodeCol] = make(map[int]string)
+		}
+		textValues[barcodeCol][row] = value
 	}
 	setPrice := func(row int, value float64) {
 		if numberValues[priceCol] == nil {
@@ -283,6 +506,7 @@ func (s *AppServer) applyStockBaseSubstitutionsLocked(substitutions map[int]stoc
 	}
 	for row, current := range s.stockBaseSubstitutions {
 		setSKU(row, current.OriginalSKU)
+		setBarcode(row, current.OriginalBarcode)
 		setPrice(row, current.OriginalPrice)
 	}
 	for row, wanted := range substitutions {
@@ -290,6 +514,7 @@ func (s *AppServer) applyStockBaseSubstitutionsLocked(substitutions map[int]stoc
 			return fmt.Errorf("неверная строка подмены товара")
 		}
 		setSKU(row, wanted.CurrentSKU)
+		setBarcode(row, wanted.CurrentBarcode)
 		setPrice(row, wanted.CurrentPrice)
 	}
 	updated, err := xlsx.WriteCellOverridesLossless(s.rawXLSX, textValues, numberValues)
@@ -299,12 +524,14 @@ func (s *AppServer) applyStockBaseSubstitutionsLocked(substitutions map[int]stoc
 	for row, current := range s.stockBaseSubstitutions {
 		if idx := s.indexOfExcelRowLocked(row); idx >= 0 {
 			s.wb.Items[idx].SKU = current.OriginalSKU
+			s.wb.Items[idx].Barcode = current.OriginalBarcode
 			s.wb.Items[idx].PurchasePrice = current.OriginalPrice
 		}
 	}
 	for row, wanted := range substitutions {
 		idx := s.indexOfExcelRowLocked(row)
 		s.wb.Items[idx].SKU = wanted.CurrentSKU
+		s.wb.Items[idx].Barcode = wanted.CurrentBarcode
 		s.wb.Items[idx].PurchasePrice = wanted.CurrentPrice
 	}
 	s.rawXLSX = updated

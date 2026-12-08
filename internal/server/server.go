@@ -51,6 +51,10 @@ type AppServer struct {
 	propertiesFileName      string
 	propertiesLoaded        bool
 	mu                      sync.RWMutex
+	stockBaseMu             sync.RWMutex
+	stockBaseItems          []xlsx.StockBaseItem
+	stockBaseFileName       string
+	stockBaseCatalogLoaded  bool
 	epoch                   atomic.Uint64
 	historyWorkbookID       atomic.Uint64
 	wb                      *model.WorkbookData
@@ -396,6 +400,7 @@ func (s *AppServer) Handler() http.Handler {
 	mux.HandleFunc("/api/supplier-override", s.handleSupplierOverride)
 	mux.HandleFunc("/api/name-override", s.handleNameOverride)
 	mux.HandleFunc("/api/stock-base/catalog", s.handleStockBaseCatalog)
+	mux.HandleFunc("/api/stock-base/upload", s.handleStockBaseUpload)
 	mux.HandleFunc("/api/stock-base/replace", s.handleStockBaseReplace)
 	mux.HandleFunc("/api/selected-suppliers", s.handleSelectedSuppliers)
 	mux.HandleFunc("/api/upload", s.handleUpload)

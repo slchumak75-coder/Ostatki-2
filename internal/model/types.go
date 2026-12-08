@@ -41,6 +41,7 @@ type WorkbookData struct {
 	HeaderRow        int            `json:"headerRow"`    // Строка шапки (7)
 	NameCol          int            `json:"nameCol"`      // Столбец «Номенклатура»
 	SKUCol           int            `json:"-"`            // Столбец «Артикул»
+	BarcodeCol       int            `json:"-"`            // Столбец «Код»/«Штрихкод», если есть
 	PurchasePriceCol int            `json:"-"`            // Столбец закупочной цены
 	OrderCol         int            `json:"orderCol"`     // Целевой столбец «К закупкам» (8 = H)
 	OrderHeader      string         `json:"orderHeader"`  // Заголовок столбца 8

@@ -633,7 +633,10 @@ html, body {
 .tabs-bar-left {
   display: flex;
   align-items: center;
-  gap: 2px;
+  flex: 1 1 720px;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
 }
 
 .tab-btn {
@@ -2782,7 +2785,8 @@ body {
 .toolbar-width-handle {position:absolute;right:-2px;top:0;bottom:0;width:8px;cursor:ew-resize;background:color-mix(in srgb,var(--primary) 25%,transparent);}
 .toolbar-layout-status {position:fixed;bottom:60px;right:15px;z-index:510;background:var(--surface);color:var(--danger);}
 
-.stock-match-control {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:600;height:27px;padding:0 5px 0 10px;border:1px solid var(--beige-border);border-radius:6px;box-sizing:border-box;}
+.stock-match-control {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:600;height:27px;padding:0 5px 0 10px;border:1px solid var(--beige-border);border-radius:6px;box-sizing:border-box;flex:0 0 auto;}
+.stock-base-upload {display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;height:27px;min-height:27px;padding:0 10px;font-size:12px;font-weight:600;white-space:nowrap;}
 #stockSimilarityPercent {width:64px;min-width:0;height:21px;padding:0 4px;box-sizing:border-box;font-family:inherit;font-size:12px;font-weight:600;color:var(--beige-text);background:var(--beige-bg);border:1px solid var(--beige-border);border-radius:4px;}
 #stockSimilarityPercent:focus-visible {outline:2px solid var(--primary);outline-offset:1px;}
 #warehouseStockPopover {width:480px;max-height:min(480px,calc(100vh - 16px));overflow:auto;pointer-events:auto;}
@@ -2807,7 +2811,8 @@ body {
 
 /* Bold history arrows; preserve the existing button height and accessible labels. */
 
-.stock-mode-switch {display:inline-flex;align-items:center;gap:0;}
+.stock-mode-switch {display:inline-flex;align-items:center;flex:0 0 auto;gap:0;}
+.tabs-bar-left > .tab-btn {flex:0 0 auto;white-space:nowrap;}
 .stock-mode-switch > #btnStockSearchMode {border-radius:6px 0 0 6px;}
 .stock-hints-close {height:27px;width:27px;flex:0 0 27px;padding:0;border:1px solid var(--border-strong);border-radius:0 6px 6px 0;background:#c0857d;color:#fff;font-size:19px;font-weight:700;cursor:pointer;}
 .stock-hints-disabled > #btnStockSearchMode {opacity:.6;}
@@ -3031,6 +3036,7 @@ body {
 [data-theme="islands"] .tab-btn.tab-beige { border: none; border-radius: 99px; background: transparent; }
 [data-theme="islands"] .tab-btn.tab-beige.active { background: var(--surface); color: var(--primary-hover); box-shadow: 0 1px 4px rgba(31, 58, 82, 0.18); }
 [data-theme="islands"] .stock-match-control { background: var(--surface); border-radius: 99px; }
+[data-theme="islands"] .tabs-bar-left .stock-base-upload { border-radius: 99px; padding-left: 12px; padding-right: 12px; box-shadow: 0 1px 3px rgba(31, 58, 82, 0.12); }
 [data-theme="islands"] .table-container {
   background: var(--surface);
   border: none;
