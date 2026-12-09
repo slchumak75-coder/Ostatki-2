@@ -635,7 +635,8 @@ html, body {
   align-items: center;
   flex: 1 1 720px;
   flex-wrap: wrap;
-  gap: 4px;
+  column-gap: 8px;
+  row-gap: 6px;
   min-width: 0;
 }
 
@@ -2812,7 +2813,8 @@ body {
 
 /* Bold history arrows; preserve the existing button height and accessible labels. */
 
-.stock-mode-switch {display:inline-flex;align-items:center;flex:0 0 auto;gap:0;}
+.stock-mode-switch {display:inline-flex;align-items:center;flex:0 0 auto;gap:0;white-space:nowrap;}
+.stock-mode-switch > button {flex:0 0 auto;white-space:nowrap;}
 .tabs-bar-left > .tab-btn {flex:0 0 auto;white-space:nowrap;}
 .stock-mode-switch > #btnStockSearchMode {border-radius:6px 0 0 6px;}
 .stock-hints-close {height:27px;width:27px;flex:0 0 27px;padding:0;border:1px solid var(--border-strong);border-radius:0 6px 6px 0;background:#c0857d;color:#fff;font-size:19px;font-weight:700;cursor:pointer;}
@@ -2855,8 +2857,9 @@ body {
 #chartsContent .chart-values tbody tr {cursor:default;}
 
 .ef-supplier-clear {flex:0 0 auto;margin-left:6px;}
-.stock-mode-switch.toolbar-custom-width > #btnStockSearchMode {flex:1;min-width:0;}
-.stock-match-control.toolbar-custom-width {overflow:hidden;}
+.stock-match-control.toolbar-custom-width,
+.stock-mode-switch.toolbar-custom-width {width:auto !important;min-width:max-content;max-width:none;overflow:visible;flex:0 0 auto;}
+.stock-mode-switch.toolbar-custom-width > #btnStockSearchMode {flex:0 0 auto;min-width:max-content;}
 
 /* Аналитика тенденций: выравнивание и ширины поверх общих правил .data-table
    (повышенная специфичность .chart-trends-table.data-table + конец файла). */
@@ -3187,7 +3190,8 @@ input[type="number"]:focus-visible { outline: none; box-shadow: none; }
 /* Батч-62: у стрелок «Совпадение, %» нет никакой подложки-«облака» —
    только треугольники; поле текстовое (нативного спиннера нет в принципе),
    цифры центрированы и не перекрываются стрелками. */
-#stockSimilarityPercent { width: 44px; text-align: center; padding: 0 2px; }
+#stockSimilarityPercent { flex: 0 0 44px; width: 44px; text-align: center; padding: 0 2px; }
+.sim-arrows { flex: 0 0 auto; }
 .sim-stepper { margin-left: 6px; }
 .sim-step { -webkit-appearance: none; appearance: none; background: none !important; border: none !important; box-shadow: none !important; border-radius: 0; }
 

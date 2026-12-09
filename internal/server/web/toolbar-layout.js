@@ -11,6 +11,7 @@
   for(const button of allButtons)if(button.parentElement!==panel && button.parentElement!==tabs && ![...groups.values()].includes(button.parentElement))groups.set(`params-${groups.size}`,button.parentElement);
   if(tabs)groups.set('statement',tabs);
   const initialParent=new Map(allButtons.map(button=>[button.id,button.parentElement]));
+  const fixedWidthIds=new Set(['btnStockMatchControl','btnStockModeControl']);
   const buttons=()=>[...groups.values()].flatMap(group=>[...group.children].filter(node=>allButtons.includes(node)));
   const hosts=[panel,...(params?[params]:[]),...(tabs?[tabs]:[])];
   const menu=document.createElement('div');menu.className='toolbar-layout-menu hidden';menu.setAttribute('role','menu');
@@ -18,7 +19,7 @@
   const layer=document.createElement('div');layer.className='toolbar-edit-layer hidden';document.body.append(layer);
   let editing=false,gesture=null,ready=false,saveQueue=Promise.resolve();
   const clampWidth=width=>Math.max(40,Math.min(1200,window.innerWidth-20,width));
-  const snapshot=()=>({order:buttons().map(b=>b.id),groups:Object.fromEntries([...groups].map(([key,group])=>[key,[...group.children].filter(b=>allButtons.includes(b)).map(b=>b.id)])),widths:Object.fromEntries(buttons().filter(b=>b.style.width).map(b=>[b.id,parseFloat(b.style.width)]))});
+  const snapshot=()=>({order:buttons().map(b=>b.id),groups:Object.fromEntries([...groups].map(([key,group])=>[key,[...group.children].filter(b=>allButtons.includes(b)).map(b=>b.id)])),widths:Object.fromEntries(buttons().filter(b=>b.style.width&&!fixedWidthIds.has(b.id)).map(b=>[b.id,parseFloat(b.style.width)]))});
   function apply(layout){
     const byId=new Map(buttons().map(b=>[b.id,b]));
     for(const id of layout.order||[])if(byId.has(id)){
@@ -28,7 +29,10 @@
     }
     for(const [id,b] of byId){
       const minWidth=id==='btnUploadStockBase'?132:40,width=layout.widths?.[id];
-      b.style.width=Number.isFinite(width)&&width>=minWidth&&width<=1200?`${clampWidth(width)}px`:'';
+      // The match field and its adjoining mode buttons are one compact control
+      // group. Old saved widths could clip or overlap their labels; keep their
+      // natural width regardless of pre-existing toolbar preferences.
+      b.style.width=!fixedWidthIds.has(id)&&Number.isFinite(width)&&width>=minWidth&&width<=1200?`${clampWidth(width)}px`:'';
       b.classList.toggle('toolbar-custom-width',Boolean(b.style.width));
     }
   }
@@ -38,9 +42,11 @@
     layer.replaceChildren();if(!editing)return;
     for(const b of buttons()){
       const rect=b.getBoundingClientRect();if(!rect.width||!rect.height)continue;
-      const cover=document.createElement('div');cover.className='toolbar-button-cover';cover.dataset.buttonId=b.id;cover.title='Перетащите кнопку. Правый край — изменить ширину.';
+      const fixedWidth=fixedWidthIds.has(b.id);
+      const cover=document.createElement('div');cover.className='toolbar-button-cover';cover.dataset.buttonId=b.id;cover.title=fixedWidth?'Перетащите группу, ширина фиксирована':'Перетащите кнопку. Правый край — изменить ширину.';
       Object.assign(cover.style,{left:`${rect.left}px`,top:`${rect.top}px`,width:`${rect.width}px`,height:`${rect.height}px`});
-      const handle=document.createElement('span');handle.className='toolbar-width-handle';handle.title='Изменить только ширину';cover.append(handle);layer.append(cover);
+      if(!fixedWidth){const handle=document.createElement('span');handle.className='toolbar-width-handle';handle.title='Изменить только ширину';cover.append(handle);}
+      layer.append(cover);
     }
   }
   function finish(cancel=false){if(!gesture)return;if(cancel)apply(gesture.before);gesture=null;overlays();if(!cancel)persist();}

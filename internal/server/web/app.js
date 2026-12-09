@@ -35,11 +35,12 @@
     stockBaseMode: false,
     stockBaseLoading: false,
     stockBaseUploading: false,
+    stockBaseReconciling: false,
+    stockBaseReconcileRevision: 0,
     stockBaseLoaded: false,
     stockBaseRevision: 0,
     stockBaseFileName: '',
     stockBaseRecords: [],
-    stockBaseByArticle: new Map(),
     stockBaseByName: new Map(),
     stockBaseByToken: new Map(),
     stockBaseMatchCache: new Map(),
@@ -476,7 +477,9 @@
       }
     }
     state.stockSearchProducts=[...products.values()];
-    if(state.stockBaseMode && state.stockBaseRecords.length)reconcileStockBaseAgainstReport();
+    if(state.stockBaseMode && state.stockBaseRecords.length){
+      runStockBaseReconciliation().catch(err=>showToast(`Не удалось обновить сверку с базой: ${err.message}`));
+    }
   }
 
   // Б82: тихий коммит количества (pushOverrideToServer, silent) заменяет
@@ -1245,6 +1248,7 @@
     hideWarehouseStock();
     state.stockByProduct.clear();
     state.stockSearchProducts=[];
+    cancelStockBaseReconciliation();
     state.stockBaseMode=false;
     state.stockBaseLoading=false;
     state.stockBaseUnavailableRows.clear();
@@ -1429,6 +1433,7 @@
     if (shouldRestoreSaved) {
       const ui = env.uiState || {};
       state.stockSimilarityPercent = Number.isInteger(ui.stockSimilarityPercent) ? Math.max(0,Math.min(100,ui.stockSimilarityPercent)) : 80;
+      if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation(0);
       state.stockSearchMode = ui.stockSearchMode==='similar'?'similar':'other';
       state.stockHintsDisabled=Boolean(ui.stockHintsDisabled);
       state.filledOrderScopes = new Set((ui.filledOrderScopes || []).filter(s=>typeof s==='string'));
@@ -2760,7 +2765,9 @@
     `;
   }
 
-  let stockPopoverPinnedRow=null,stockPopoverHideTimer=null;
+  let stockPopoverPinnedRow=null,stockPopoverHideTimer=null,stockBaseReconcileTimer=null;
+  const STOCK_BASE_RECONCILE_BATCH_SIZE=64;
+  const STOCK_BASE_RECONCILE_DEBOUNCE_MS=180;
   function cancelStockPopoverHide(){clearTimeout(stockPopoverHideTimer);stockPopoverHideTimer=null;}
   function scheduleStockPopoverHide(){
     cancelStockPopoverHide();
@@ -2793,7 +2800,10 @@
     for(const token of a.tokens)if(remaining.delete(token))overlap++;
     for(const token of a.tokens){
       if(b.tokens.has(token))continue;
-      const match=[...remaining].find(other=>Math.min(token.length,other.length)>=4 && (token.startsWith(other)||other.startsWith(token)));
+      let match=null;
+      for(const other of remaining){
+        if(Math.min(token.length,other.length)>=4&&(token.startsWith(other)||other.startsWith(token))){match=other;break;}
+      }
       if(match){remaining.delete(match);overlap+=0.9;}
     }
     return Math.min(99,Math.round(200*overlap/Math.max(1,a.tokens.size+b.tokens.size)));
@@ -2802,19 +2812,15 @@
     const normalized=String(value||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'');
     return normalized.includes('тдкомплект');
   }
-  function stockBaseArticleKey(value){
-    return String(value||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]/gu,'');
-  }
   function prepareStockBaseCatalog(items){
-    const records=[],byArticle=new Map(),byName=new Map(),byToken=new Map();
+    const records=[],byName=new Map(),byToken=new Map();
     for(const item of items||[]){
-      const record={...item,articleKey:stockBaseArticleKey(item.vendorCode),signature:stockNameSignature(item.name)};
+      const record={...item,signature:stockNameSignature(item.name)};
       records.push(record);
-      if(record.articleKey){if(!byArticle.has(record.articleKey))byArticle.set(record.articleKey,[]);byArticle.get(record.articleKey).push(record);}
       if(record.signature.name){if(!byName.has(record.signature.name))byName.set(record.signature.name,[]);byName.get(record.signature.name).push(record);}
       for(const token of record.signature.tokens){if(!byToken.has(token))byToken.set(token,[]);byToken.get(token).push(record);}
     }
-    state.stockBaseRecords=records;state.stockBaseByArticle=byArticle;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseMatchCache.clear();
+    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseMatchCache.clear();
   }
   function stockBaseNameCandidates(signature){
     const found=new Set();
@@ -2822,45 +2828,112 @@
     for(const token of signature.tokens)for(const record of state.stockBaseByToken.get(token)||[])found.add(record);
     return found;
   }
-  function stockBaseHasAvailableMatch(item){
-    const articleKey=stockBaseArticleKey(item.sku);
-    const byArticle=articleKey?state.stockBaseByArticle.get(articleKey):null;
-    if(byArticle?.length)return byArticle.some(record=>record.available);
-    const signature=stockNameSignature(item.name);
+  function stockBaseHasAvailableMatch(signature,threshold=state.stockSimilarityPercent){
     const exact=signature.name?state.stockBaseByName.get(signature.name):null;
-    if(exact?.length)return exact.some(record=>record.available);
-    let bestScore=0,bestRecords=[];
+    if(exact?.length)return threshold<100&&exact.some(record=>record.available);
+    let bestScore=-1,bestHasAvailable=false;
     for(const record of stockBaseNameCandidates(signature)){
       const score=stockNameScore(signature,record.signature);
-      if(score>bestScore){bestScore=score;bestRecords=[record];}
-      else if(score===bestScore)bestRecords.push(record);
+      if(score>bestScore){bestScore=score;bestHasAvailable=record.available;}
+      else if(score===bestScore&&record.available)bestHasAvailable=true;
     }
-    return bestScore>=state.stockSimilarityPercent && bestRecords.some(record=>record.available);
+    return bestScore>threshold&&bestHasAvailable;
   }
-  function reconcileStockBaseAgainstReport(){
-    state.stockBaseUnavailableRows.clear();
-    const cache=state.stockBaseMatchCache;
-    if(cache.size>10000)cache.clear();
-    for(const item of state.report?.items||[]){
-      if(!isTDKomplektSupplier(item.supplier))continue;
-      const signature=stockNameSignature(item.name),articleKey=stockBaseArticleKey(item.sku),key=JSON.stringify([state.stockSimilarityPercent,articleKey,signature.name]);
-      let available=cache.get(key);
-      if(available===undefined){available=stockBaseHasAvailableMatch(item);cache.set(key,available);}
-      if(!available)state.stockBaseUnavailableRows.add(Number(item.excelRow));
+  function stockBaseQueryCacheKey(signature,threshold){
+    return JSON.stringify([threshold,signature.name]);
+  }
+  async function reconcileStockBaseAgainstReport(revision=state.stockBaseReconcileRevision+1){
+    state.stockBaseReconcileRevision=revision;
+    const report=state.report,threshold=state.stockSimilarityPercent,items=report?.items||[];
+    const isCurrent=()=>revision===state.stockBaseReconcileRevision&&state.report===report&&state.stockSimilarityPercent===threshold;
+    const unavailableRows=new Set(),cache=state.stockBaseMatchCache,supplierCache=new Map(),signatureCache=new Map();
+    if(cache.size>20000)cache.clear();
+    for(let i=0;i<items.length;i++){
+      if(!isCurrent())return false;
+      const item=items[i],supplier=String(item.supplier||'');
+      if(!supplierCache.has(supplier))supplierCache.set(supplier,isTDKomplektSupplier(supplier));
+      if(supplierCache.get(supplier)){
+        const rawName=String(item.name||'');
+        if(!signatureCache.has(rawName)){
+          if(signatureCache.size>=20000)signatureCache.clear();
+          signatureCache.set(rawName,stockNameSignature(rawName));
+        }
+        const signature=signatureCache.get(rawName),key=stockBaseQueryCacheKey(signature,threshold);
+        let available=cache.get(key);
+        if(available===undefined){
+          available=stockBaseHasAvailableMatch(signature,threshold);
+          if(cache.size>=20000&&!cache.has(key))cache.clear();
+          cache.set(key,available);
+        }
+        if(!available)unavailableRows.add(Number(item.excelRow));
+      }
+      if((i+1)%STOCK_BASE_RECONCILE_BATCH_SIZE===0){
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(!isCurrent())return false;
+      }
     }
+    if(!isCurrent())return false;
+    state.stockBaseUnavailableRows=unavailableRows;
+    return true;
+  }
+  function cancelStockBaseReconciliation(){
+    state.stockBaseReconcileRevision++;
+    if(stockBaseReconcileTimer!==null){clearTimeout(stockBaseReconcileTimer);stockBaseReconcileTimer=null;}
+    state.stockBaseReconciling=false;
+    state.stockBaseUnavailableRows.clear();
+  }
+  function clearStockBaseHighlights(){
+    state.stockBaseUnavailableRows.clear();
+    document.querySelectorAll('.stock-base-unavailable').forEach(node=>node.classList.remove('stock-base-unavailable'));
+  }
+  function finishStockBaseReconciliation(revision,completed,refresh=true){
+    if(revision!==state.stockBaseReconcileRevision)return false;
+    state.stockBaseReconciling=false;
+    syncStockSearchControls();
+    if(completed&&refresh&&state.stockBaseMode)refreshStockBasePresentation();
+    return completed;
+  }
+  async function runStockBaseReconciliation({refresh=true}={}){
+    if(stockBaseReconcileTimer!==null){clearTimeout(stockBaseReconcileTimer);stockBaseReconcileTimer=null;}
+    const revision=++state.stockBaseReconcileRevision;
+    state.stockBaseReconciling=true;
+    clearStockBaseHighlights();
+    syncStockSearchControls();
+    try{
+      const completed=await reconcileStockBaseAgainstReport(revision);
+      return finishStockBaseReconciliation(revision,completed,refresh);
+    }catch(error){
+      if(revision===state.stockBaseReconcileRevision){state.stockBaseReconciling=false;syncStockSearchControls();}
+      throw error;
+    }
+  }
+  function scheduleStockBaseReconciliation(delay=STOCK_BASE_RECONCILE_DEBOUNCE_MS){
+    if(!state.stockBaseMode||!state.stockBaseRecords.length)return;
+    if(stockBaseReconcileTimer!==null)clearTimeout(stockBaseReconcileTimer);
+    const revision=++state.stockBaseReconcileRevision;
+    state.stockBaseMatchCache.clear();
+    state.stockBaseReconciling=true;
+    clearStockBaseHighlights();
+    syncStockSearchControls();
+    stockBaseReconcileTimer=setTimeout(async()=>{
+      stockBaseReconcileTimer=null;
+      try{
+        const completed=await reconcileStockBaseAgainstReport(revision);
+        finishStockBaseReconciliation(revision,completed);
+      }catch(error){
+        if(revision===state.stockBaseReconcileRevision){state.stockBaseReconciling=false;syncStockSearchControls();showToast(`Не удалось сверить с базой: ${error.message}`);}
+      }
+    },delay);
   }
   function stockBaseSuggestions(item){
-    const signature=stockNameSignature(item.name),articleKey=stockBaseArticleKey(item.sku),records=stockBaseNameCandidates(signature);
-    if(articleKey)for(const record of state.stockBaseByArticle.get(articleKey)||[])records.add(record);
-    const ranked=[];
+    const signature=stockNameSignature(item.name),records=stockBaseNameCandidates(signature),matched=[];
     for(const record of records){
       if(!record.available||!String(record.name||'').trim())continue;
-      const score=articleKey&&record.articleKey===articleKey?100:stockNameScore(signature,record.signature);
-      if(score>0)ranked.push({...record,score});
+      const score=stockNameScore(signature,record.signature);
+      if(score>state.stockSimilarityPercent)matched.push({...record,score});
     }
-    ranked.sort((a,b)=>b.score-a.score || String(a.name).localeCompare(String(b.name),'ru') || String(a.vendorCode).localeCompare(String(b.vendorCode),'ru'));
-    const threshold=ranked.filter(record=>record.score>=state.stockSimilarityPercent);
-    return {items:(threshold.length?threshold:ranked).slice(0,20),belowThreshold:ranked.length>0&&threshold.length===0};
+    matched.sort((a,b)=>b.score-a.score || String(a.name).localeCompare(String(b.name),'ru') || String(a.vendorCode).localeCompare(String(b.vendorCode),'ru'));
+    return {items:matched.slice(0,20)};
   }
   function positionWarehouseStockPopover(anchor,pop){
     const viewport=window.visualViewport;
@@ -2876,11 +2949,12 @@
   function showStockBasePopover(anchor){
     const row=Number(anchor.dataset.stockRow),item=state.rowMap.get(row);
     if(!item || !state.stockBaseUnavailableRows.has(row)){hideWarehouseStock();return;}
-    const pop=el('warehouseStockPopover'),suggestions=stockBaseSuggestions(item);
+    const suggestions=stockBaseSuggestions(item);
+    if(!suggestions.items.length){hideWarehouseStock();return;}
+    const pop=el('warehouseStockPopover');
     pop.dataset.stockBaseSourceRow=String(row);pop.classList.add('stock-base-popover');
-    const note=suggestions.belowThreshold?`<div class="stock-match-note">Лучшие совпадения ниже установленного порога ${state.stockSimilarityPercent}%. Сверьте товар вручную.</div>`:'';
-    const choices=suggestions.items.length?`<div class="stock-base-options">${suggestions.items.map((candidate,index)=>`<button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="Подменить на этот товар; совпадение ${candidate.score}%"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>Артикул: ${esc(candidate.vendorCode||'—')} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · warehouse_all: ${esc(candidate.warehouseAll||'—')} · ${candidate.score}%</small></button>`).join('')}</div>`:'<p>Не найдено подходящих товаров с ненулевым warehouse_all</p>';
-    pop.innerHTML=`<strong>Нет в наличии по базе</strong><div class="stock-base-query">${esc(item.name)}</div><div class="stock-match-note">Выберите товар в наличии, чтобы заменить наименование, артикул и цену.</div>${note}${choices}`;
+    const choices=`<div class="stock-base-options">${suggestions.items.map((candidate,index)=>`<button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="Подменить на этот товар; совпадение ${candidate.score}%"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>Артикул: ${esc(candidate.vendorCode||'—')} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · warehouse_all: ${esc(candidate.warehouseAll||'—')} · ${candidate.score}%</small></button>`).join('')}</div>`;
+    pop.innerHTML=`<strong>Нет в наличии по базе</strong><div class="stock-base-query">${esc(item.name)}</div><div class="stock-match-note">Выберите товар в наличии, чтобы заменить наименование, артикул и цену.</div>${choices}`;
     pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
     positionWarehouseStockPopover(anchor,pop);
   }
@@ -2888,17 +2962,18 @@
     el('stockSimilarityPercent').value=String(state.stockSimilarityPercent);
     const button=el('btnStockSearchMode'),same=state.stockSearchMode==='similar',baseButton=el('btnStockBaseMode');
     const off=el('btnStockHintsOff');off.setAttribute('aria-pressed',String(state.stockHintsDisabled));off.title=state.stockHintsDisabled?'Включить подсказки':'Отключить подсказки';off.setAttribute('aria-label',off.title);
-    button.disabled=state.stockHintsDisabled||state.stockBaseMode||state.stockBaseLoading||state.stockBaseUploading;
+    const busy=state.stockBaseLoading||state.stockBaseUploading||state.stockBaseReconciling;
+    button.disabled=state.stockHintsDisabled||state.stockBaseMode||busy;
     button.parentElement.classList.toggle('stock-hints-disabled',state.stockHintsDisabled);
     button.parentElement.classList.toggle('stock-base-active',state.stockBaseMode);
     button.textContent=same?'Похожий товар':'Другой склад';button.setAttribute('aria-pressed',String(same));
     button.title=state.stockBaseMode?'Отключено на время сверки с базой товаров':state.stockHintsDisabled?'Подсказки отключены. Для включения нажмите зелёный квадратик справа.':same?'Похожие товары на текущем складе. Нажмите для поиска на других складах.':'Такой же или похожий товар на других складах. Нажмите для поиска на текущем складе.';
-    const busy=state.stockBaseLoading||state.stockBaseUploading;
     baseButton.disabled=busy;
-    baseButton.textContent=busy?'Загрузка…':'База';
+    baseButton.textContent=state.stockBaseUploading?'Загрузка…':state.stockBaseReconciling?'Сверка…':state.stockBaseLoading?'Загрузка…':'База';
+    baseButton.setAttribute('aria-busy',String(busy));
     baseButton.setAttribute('aria-pressed',String(state.stockBaseMode));
     const baseName=state.stockBaseFileName||'Экспорт тд комплект.xlsx';
-    baseButton.title=state.stockBaseMode?`Отключить сверку с базой «${baseName}»`:`Сверить ведомость с базой «${baseName}» поставщика ТД Комплект`;
+    baseButton.title=state.stockBaseReconciling?'Идёт сверка номенклатуры; интерфейс остаётся доступным':state.stockBaseLoading?'Загрузка базы товаров':state.stockBaseMode?`Отключить сверку с базой «${baseName}»`:`Сверить ведомость с базой «${baseName}» поставщика ТД Комплект`;
     const uploadButton=el('btnUploadStockBase');
     uploadButton.disabled=busy;
     uploadButton.textContent=state.stockBaseUploading?'Загрузка…':state.stockBaseLoaded?'База загружена':'Загрузить базу';
@@ -2912,9 +2987,9 @@
     if(state.activeTab==='overstock'&&state.report)renderOverstockView(state.report);
   }
   async function toggleStockBaseMode(){
-    if(state.stockBaseLoading)return;
+    if(state.stockBaseLoading||state.stockBaseReconciling)return;
     if(state.stockBaseMode){
-      state.stockBaseMode=false;state.stockBaseUnavailableRows.clear();hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();return;
+      cancelStockBaseReconciliation();state.stockBaseMode=false;hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();return;
     }
     if(!state.report){showToast('Сначала загрузите ведомость для сверки с базой');return;}
     state.stockBaseLoading=true;syncStockSearchControls();
@@ -2927,7 +3002,10 @@
         prepareStockBaseCatalog(result.items);
       }
       if(!state.report)throw new Error('Ведомость больше не загружена');
-      state.stockBaseMode=true;reconcileStockBaseAgainstReport();hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();
+      state.stockBaseMode=true;hideWarehouseStock();syncStockSearchControls();
+      const completed=await runStockBaseReconciliation({refresh:false});
+      if(!completed)return;
+      refreshStockBasePresentation();
       showToast(`Сверка ТД Комплект завершена: ${state.stockBaseUnavailableRows.size} позиций без наличия в базе`);
     }catch(err){showToast(`Не удалось сверить с базой: ${err.message}`);}
     finally{state.stockBaseLoading=false;syncStockSearchControls();}
@@ -2947,7 +3025,8 @@
       if(!response.ok)throw new Error(result.error||`Ошибка HTTP ${response.status}`);
       state.stockBaseFileName=String(result.fileName||fileName);
       state.stockBaseLoaded=true;state.stockBaseRevision++;
-      state.stockBaseRecords=[];state.stockBaseByArticle.clear();state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseMatchCache.clear();
+      cancelStockBaseReconciliation();
+      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseMatchCache.clear();
       state.stockBaseUnavailableRows.clear();hideWarehouseStock();
       if(wasBaseMode){state.stockBaseMode=false;syncStockSearchControls();refreshStockBasePresentation();}
       if(wasBaseMode&&state.report)await toggleStockBaseMode();
@@ -4827,7 +4906,7 @@
       if(input.value==='')return;
       state.stockSimilarityPercent=Math.max(0,Math.min(100,Math.round(Number(input.value)||0)));input.value=state.stockSimilarityPercent;
       state.hasUnsavedChanges=true;hideWarehouseStock();
-      if(state.stockBaseMode&&state.stockBaseRecords.length){reconcileStockBaseAgainstReport();refreshStockBasePresentation();}
+      if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation();
     });
     el('stockSimilarityPercent').addEventListener('change',()=>syncStockSearchControls());
     // Батч-59: явные стрелки вверх/вниз у «Совпадение, %» (нативный спиннер
@@ -6915,6 +6994,7 @@
     state.ovSortKey=ui.ovSortKey;state.ovSortDir=ui.ovSortDir;state.overstockLimit=ui.overstockLimit;
     state.filledOrderScopes=new Set(ui.filledOrderScopes||[]);state.autoFilledQuantities={...(ui.autoFilledQuantities||{})};state.orderTransferRows=new Set(ui.orderTransferRows||[]);state.highlightedOrderRows=new Set(ui.highlightedOrderRows||[]);state.extendedOrderSuppliers=new Set(ui.extendedOrderSuppliers||[]);
     state.stockSimilarityPercent=ui.stockSimilarityPercent??80;state.stockSearchMode=ui.stockSearchMode||'other';state.stockHintsDisabled=Boolean(ui.stockHintsDisabled);state.extendedOrderSuppliers=new Set(ui.extendedOrderSuppliers||[]);
+    if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation(0);else syncStockSearchControls();
     state.comparison=view.comparison?new Map(view.comparison):null;
     syncPropertyFilters();switchTabUI(ui.activeTab||'table');
     paramsBodyUserManaged=false;syncPlanningChrome(ui.paramsExpanded,ui.paramsExpanded);
