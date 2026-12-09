@@ -399,6 +399,7 @@ func (s *AppServer) Handler() http.Handler {
 	mux.HandleFunc("/api/orders/sent-marks", s.handleOrderSentMarks)
 	mux.HandleFunc("/api/supplier-override", s.handleSupplierOverride)
 	mux.HandleFunc("/api/name-override", s.handleNameOverride)
+	mux.HandleFunc("/api/stock-base/status", s.handleStockBaseStatus)
 	mux.HandleFunc("/api/stock-base/catalog", s.handleStockBaseCatalog)
 	mux.HandleFunc("/api/stock-base/upload", s.handleStockBaseUpload)
 	mux.HandleFunc("/api/stock-base/replace", s.handleStockBaseReplace)

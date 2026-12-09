@@ -208,6 +208,48 @@ func TestStockBaseCatalogEndpoint(t *testing.T) {
 	}
 }
 
+func TestStockBaseStatusEndpointTracksUploadedFileAcrossRestart(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	saveDir := t.TempDir()
+	app := New(false)
+	app.SetSaveDir(saveDir)
+	handler := app.Handler()
+	getStatus := func(h http.Handler) (bool, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stock-base/status", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET stock-base status: %d %s", rec.Code, rec.Body.String())
+		}
+		var payload struct {
+			Loaded   bool   `json:"loaded"`
+			FileName string `json:"fileName"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode stock-base status: %v", err)
+		}
+		return payload.Loaded, payload.FileName
+	}
+	if loaded, fileName := getStatus(handler); !loaded || fileName != "Экспорт тд комплект.xlsx" {
+		t.Fatalf("unexpected embedded base status: loaded=%t fileName=%q", loaded, fileName)
+	}
+
+	upload := postStockBaseUpload(t, handler, "База отдела.xlsx", makeStockBaseUploadWorkbook(t))
+	if upload.Code != http.StatusOK {
+		t.Fatalf("upload stock base: %d %s", upload.Code, upload.Body.String())
+	}
+	if loaded, fileName := getStatus(handler); !loaded || fileName != "База отдела.xlsx" {
+		t.Fatalf("unexpected uploaded base status: loaded=%t fileName=%q", loaded, fileName)
+	}
+
+	restarted := New(false)
+	restarted.SetSaveDir(saveDir)
+	if loaded, fileName := getStatus(restarted.Handler()); !loaded || fileName != "База отдела.xlsx" {
+		t.Fatalf("uploaded base status was not restored: loaded=%t fileName=%q", loaded, fileName)
+	}
+}
+
 func makeStockBaseUploadWorkbook(t *testing.T) []byte {
 	t.Helper()
 	const sheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +

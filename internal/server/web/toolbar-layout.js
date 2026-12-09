@@ -21,8 +21,16 @@
   const snapshot=()=>({order:buttons().map(b=>b.id),groups:Object.fromEntries([...groups].map(([key,group])=>[key,[...group.children].filter(b=>allButtons.includes(b)).map(b=>b.id)])),widths:Object.fromEntries(buttons().filter(b=>b.style.width).map(b=>[b.id,parseFloat(b.style.width)]))});
   function apply(layout){
     const byId=new Map(buttons().map(b=>[b.id,b]));
-    for(const id of layout.order||[])if(byId.has(id)){const entry=Object.entries(layout.groups||{}).find(([,ids])=>Array.isArray(ids)&&ids.includes(id));const parent=entry&&groups.get(entry[0])||initialParent.get(id);parent.append(byId.get(id));}
-    for(const [id,b] of byId){const width=layout.widths?.[id];b.style.width=Number.isFinite(width)&&width>=40&&width<=1200?`${clampWidth(width)}px`:'';b.classList.toggle('toolbar-custom-width',Boolean(b.style.width));}
+    for(const id of layout.order||[])if(byId.has(id)){
+      const entry=Object.entries(layout.groups||{}).find(([,ids])=>Array.isArray(ids)&&ids.includes(id));
+      const parent=id==='btnUploadStockBase'?groups.get('topbar'):entry&&groups.get(entry[0])||initialParent.get(id);
+      parent.append(byId.get(id));
+    }
+    for(const [id,b] of byId){
+      const minWidth=id==='btnUploadStockBase'?132:40,width=layout.widths?.[id];
+      b.style.width=Number.isFinite(width)&&width>=minWidth&&width<=1200?`${clampWidth(width)}px`:'';
+      b.classList.toggle('toolbar-custom-width',Boolean(b.style.width));
+    }
   }
   function notice(message){let status=document.getElementById('toolbarLayoutStatus');if(!status){status=document.createElement('div');status.id='toolbarLayoutStatus';status.className='toolbar-layout-status';status.setAttribute('role','status');document.body.append(status);}status.textContent=message;}
   function persist(){const layout=snapshot();saveQueue=saveQueue.catch(()=>{}).then(async()=>{const response=await fetch('api/toolbar-layout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(layout)});if(!response.ok)throw new Error();document.getElementById('toolbarLayoutStatus')?.remove();}).catch(()=>notice('Не удалось сохранить расположение кнопок. Повторите настройку.'));}

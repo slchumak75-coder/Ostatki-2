@@ -2787,6 +2787,7 @@ body {
 
 .stock-match-control {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:600;height:27px;padding:0 5px 0 10px;border:1px solid var(--beige-border);border-radius:6px;box-sizing:border-box;flex:0 0 auto;}
 .stock-base-upload {display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;height:27px;min-height:27px;padding:0 10px;font-size:12px;font-weight:600;white-space:nowrap;}
+.stock-base-upload.toolbar-custom-width { min-width: 132px; }
 #stockSimilarityPercent {width:64px;min-width:0;height:21px;padding:0 4px;box-sizing:border-box;font-family:inherit;font-size:12px;font-weight:600;color:var(--beige-text);background:var(--beige-bg);border:1px solid var(--beige-border);border-radius:4px;}
 #stockSimilarityPercent:focus-visible {outline:2px solid var(--primary);outline-offset:1px;}
 #warehouseStockPopover {width:480px;max-height:min(480px,calc(100vh - 16px));overflow:auto;pointer-events:auto;}
@@ -3036,7 +3037,8 @@ body {
 [data-theme="islands"] .tab-btn.tab-beige { border: none; border-radius: 99px; background: transparent; }
 [data-theme="islands"] .tab-btn.tab-beige.active { background: var(--surface); color: var(--primary-hover); box-shadow: 0 1px 4px rgba(31, 58, 82, 0.18); }
 [data-theme="islands"] .stock-match-control { background: var(--surface); border-radius: 99px; }
-[data-theme="islands"] .tabs-bar-left .stock-base-upload { border-radius: 99px; padding-left: 12px; padding-right: 12px; box-shadow: 0 1px 3px rgba(31, 58, 82, 0.12); }
+[data-theme="islands"] .topbar-actions .stock-base-upload { border-radius: 99px; padding-left: 14px; padding-right: 14px; box-shadow: 0 1px 3px rgba(31, 58, 82, 0.12); }
+.stock-base-upload.stock-base-loaded { border-color: var(--success); }
 [data-theme="islands"] .table-container {
   background: var(--surface);
   border: none;

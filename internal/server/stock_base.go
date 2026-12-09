@@ -193,6 +193,61 @@ func (s *AppServer) stockBaseCatalogSnapshot() ([]xlsx.StockBaseItem, string, er
 	return cloneStockBaseItems(items), s.stockBaseFileName, nil
 }
 
+func (s *AppServer) stockBaseStatusSnapshot() (bool, string, error) {
+	s.stockBaseMu.RLock()
+	if s.stockBaseCatalogLoaded {
+		loaded := len(s.stockBaseItems) > 0
+		fileName := s.stockBaseFileName
+		s.stockBaseMu.RUnlock()
+		if loaded && strings.TrimSpace(fileName) == "" {
+			fileName = "Экспорт тд комплект.xlsx"
+		}
+		return loaded, fileName, nil
+	}
+	s.stockBaseMu.RUnlock()
+
+	filePath, metadataPath, pathErr := s.stockBaseStoragePaths()
+	if pathErr == nil {
+		info, statErr := os.Stat(filePath)
+		if statErr == nil {
+			if info.IsDir() || info.Size() == 0 {
+				return false, "", nil
+			}
+			fileName := "Загруженная база.xlsx"
+			if metadataRaw, readErr := os.ReadFile(metadataPath); readErr == nil {
+				var metadata stockBaseFileMetadata
+				if json.Unmarshal(metadataRaw, &metadata) == nil && strings.TrimSpace(metadata.FileName) != "" {
+					fileName = stockBaseDisplayFileName(metadata.FileName)
+				}
+			}
+			return true, fileName, nil
+		}
+		if !os.IsNotExist(statErr) {
+			return false, "", fmt.Errorf("не удалось проверить сохранённую базу товаров: %w", statErr)
+		}
+	}
+
+	if raw, err := embeddedStockBase.ReadFile("data/Экспорт тд комплект.xlsx"); err == nil {
+		return len(raw) > 0, "Экспорт тд комплект.xlsx", nil
+	} else {
+		return false, "", fmt.Errorf("не удалось прочитать встроенную базу товаров: %w", err)
+	}
+}
+
+func (s *AppServer) handleStockBaseStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "требуется метод GET")
+		return
+	}
+	s.touchHeartbeat()
+	loaded, fileName, err := s.stockBaseStatusSnapshot()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"loaded": loaded, "fileName": fileName})
+}
+
 func (s *AppServer) handleStockBaseCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "требуется метод GET")

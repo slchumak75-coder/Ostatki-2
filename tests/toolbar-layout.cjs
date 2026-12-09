@@ -1,10 +1,10 @@
 const {JSDOM}=require('jsdom');const fs=require('fs'),assert=require('node:assert/strict');
 const dom=new JSDOM(fs.readFileSync('internal/server/web/index.html','utf8'),{url:'http://app.test',runScripts:'outside-only'}),w=dom.window,d=w.document,saves=[];
 w.ResizeObserver=class{observe(){}};
-w.fetch=async(url,options)=>{if(options){saves.push(JSON.parse(options.body));return {ok:true};}return {ok:true,json:async()=>({order:['btnHighlightOrder','btnImportOrder'],widths:{btnImportOrder:180}})};};
+w.fetch=async(url,options)=>{if(options){saves.push(JSON.parse(options.body));return {ok:true};}return {ok:true,json:async()=>({order:['btnUploadStockBase','btnHighlightOrder','btnImportOrder'],groups:{statement:['btnUploadStockBase']},widths:{btnUploadStockBase:80,btnImportOrder:180}})};};
 const tick=()=>new Promise(r=>setTimeout(r,5));
 (async()=>{try{
- w.eval(fs.readFileSync('internal/server/web/toolbar-layout.js','utf8'));await tick();const panel=d.querySelector('.topbar-actions'),fill=d.getElementById('btnImportOrder');assert.equal(panel.lastElementChild,fill);assert.equal(fill.style.width,'180px');assert.equal(fill.style.height,'');
+ w.eval(fs.readFileSync('internal/server/web/toolbar-layout.js','utf8'));await tick();const panel=d.querySelector('.topbar-actions'),fill=d.getElementById('btnImportOrder'),baseUpload=d.getElementById('btnUploadStockBase');assert.equal(panel.lastElementChild,fill);assert.equal(fill.style.width,'180px');assert.equal(fill.style.height,'');assert.equal(baseUpload.parentElement,panel,'legacy toolbar layouts keep the base upload on the top bar');assert.equal(baseUpload.style.width,'','old narrow tab-bar widths are discarded during migration');assert.ok(!baseUpload.classList.contains('toolbar-custom-width'));
  const buttons=()=>[...panel.children].filter(b=>b.tagName==='BUTTON');
  for(const button of buttons())button.getBoundingClientRect=()=>({left:buttons().indexOf(button)*70,right:buttons().indexOf(button)*70+(parseFloat(button.style.width)||65),top:30,bottom:57,width:parseFloat(button.style.width)||65,height:27});
  panel.dispatchEvent(new w.MouseEvent('contextmenu',{bubbles:true,clientX:30,clientY:50}));d.querySelector('.toolbar-layout-menu button').click();
