@@ -111,6 +111,9 @@ func TestImportOrderEndpoint(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("import order with unrecognized filename: %d %s", rec.Code, rec.Body.String())
 	}
+	env.ImportSummary = nil
+	env.SupplierOriginals = nil
+	env.Report = nil
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
