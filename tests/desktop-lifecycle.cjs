@@ -27,34 +27,36 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,40));
   assert.ok(!d.getElementById('btnCloseApp'),'In-app exit button must stay removed');
   w.__lifecycle.openCloseConfirmModal();d.getElementById('btnCloseSaveNo').click();await tick();
   assert.ok(calls.includes('api/shutdown'),'Confirmed in-app exit must still terminate server');
-  // «Конфигурация» lives beside «Сохранить поля» and toggles only the planning-mode body.
+  // Configuration is an item in the settings dropdown; the dropdown does not toggle the panel itself.
   assert.equal(d.getElementById('btnUndoAction'),null,'Undo arrow is removed from the top bar');
   assert.equal(d.getElementById('btnRedoAction'),null,'Redo arrow is removed from the top bar');
-  assert.ok(d.getElementById('safetyStatus').closest('.topbar'),'Etalon/workbook status line lives on the top bar');
+  assert.ok(d.getElementById('safetyStatus').closest('.topbar'),'Template/workbook status line lives on the top bar');
   assert.ok(d.getElementById('fileMetaLine').parentElement.contains(d.getElementById('safetyStatus')),'Status shares the workbook info line');
-  assert.equal(d.getElementById('etalonStorageHint'),null,'Duplicated etalon info line is removed');
+  assert.equal(d.getElementById('etalonStorageHint'),null,'Duplicated template info line is removed');
   assert.ok(d.getElementById('paramsBody').classList.contains('hidden'),'Planning mode starts collapsed at program load');
-  const config=d.getElementById('btnConfigurePanel');
-  assert.equal(d.getElementById('btnUpdateApp').previousElementSibling.id,'btnSaveFields','Б83: «Обновление» рядом с «Сохранить поля»');
-  assert.equal(config.previousElementSibling.id,'btnUpdateApp','Configuration button sits on the fields toolbar');
-  assert.ok(config.closest('#paramsPanel').classList.contains('hidden'),'Panel itself starts collapsed');
-  config.click();
+  const config=d.getElementById('btnConfigurePanel'),paramsButton=d.getElementById('btnToggleAdvanced');
+  assert.equal(d.getElementById('btnUpdateApp').nextElementSibling,config,'Configuration is the last settings-menu action');
+  assert.ok(config.closest('#parametersMenu'),'Configuration is in the settings dropdown');
+  assert.ok(d.getElementById('parametersMenu').classList.contains('hidden'));
+  assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Panel itself starts collapsed');
+  const openSettings=()=>{paramsButton.click();assert.ok(!d.getElementById('parametersMenu').classList.contains('hidden'),'Settings dropdown opens on one click');};
+  const selectConfig=()=>{openSettings();config.click();};
+  selectConfig();
+  assert.ok(!d.getElementById('paramsPanel').classList.contains('hidden'),'Configuration reveals the planning panel');
   assert.ok(!d.getElementById('paramsBody').classList.contains('hidden'),'Configuration reveals the planning-mode body');
   assert.equal(config.getAttribute('aria-expanded'),'true');
   assert.ok(config.classList.contains('btn-active-toggle'));
-  config.click();
-  assert.ok(d.getElementById('paramsBody').classList.contains('hidden'),'Configuration hides only the planning-mode body');
-  for(let i=0;i<4;i++)d.getElementById('btnToggleAdvanced').click(); // historical 4-click gate for «Параметры»
-  assert.ok(!d.getElementById('paramsPanel').classList.contains('hidden'),'Параметры still opens the whole panel');
-  assert.ok(d.getElementById('paramsBody').classList.contains('hidden'),'Configuration-left hidden body survives panel reopening');
-  d.getElementById('btnToggleAdvanced').click();
-  assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Параметры collapses the whole panel');
-  // Б59: даже если «Конфигурация» была раскрыта, при открытии «Параметров» она по умолчанию свёрнута.
-  config.click();
-  assert.ok(!d.getElementById('paramsBody').classList.contains('hidden'),'Configuration body opened before reopening');
-  for(let i=0;i<4;i++)d.getElementById('btnToggleAdvanced').click();
-  assert.ok(!d.getElementById('paramsPanel').classList.contains('hidden'),'Параметры reopened');
-  assert.ok(d.getElementById('paramsBody').classList.contains('hidden'),'Б59: «Конфигурация» при открытии «Параметров» по умолчанию свёрнута');
+  selectConfig();
+  assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Configuration hides the planning panel');
+  assert.ok(d.getElementById('paramsBody').classList.contains('hidden'),'Configuration hides the planning-mode body');
+  openSettings();
+  assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Opening the dropdown does not reveal configuration');
+  paramsButton.click();
+  assert.ok(d.getElementById('parametersMenu').classList.contains('hidden'),'One click closes the settings dropdown');
+  selectConfig();
+  assert.ok(!d.getElementById('paramsBody').classList.contains('hidden'),'Configuration body opened before reopening the menu');
+  openSettings();
+  assert.ok(!d.getElementById('paramsBody').classList.contains('hidden'),'Opening settings does not collapse a user-managed configuration');
   console.log('Desktop reload/resume/explicit-exit lifecycle tests passed');
  } finally {closeWindow();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

@@ -90,46 +90,45 @@ for(const id of ['btnSales12','btnRelevant'])d.getElementById(id).click(); // Б
  for (const id of ['btnDownloadXlsx','btnTheme','btnPrintOrder']) assert.equal(d.getElementById(id),null);
  for (const id of ['btnHelp','btnDownloadOrders','btnCheckZeroRating','btnActiveFilter']) assert.equal(d.getElementById(id),null);
 
- assert.equal(paramsButton.textContent,'Параметры ▸');
+ assert.equal(paramsButton.textContent,'Параметры ▾');
+ assert.equal(d.getElementById('adminNoticeModal'),null,'The obsolete administrator notice is removed');
  assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'));
  assert.ok(d.querySelector('.presets-bar').closest('#paramsPanel'));
- for(let i=0;i<3;i++) paramsButton.click();
  paramsButton.click();
- assert.equal(paramsButton.getAttribute('aria-expanded'),'true');
+ assert.equal(paramsButton.getAttribute('aria-expanded'),'true','The settings dropdown opens on the first click');
+ assert.ok(!d.getElementById('parametersMenu').classList.contains('hidden'));
+ assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Opening the dropdown does not expose configuration');
  assert.deepEqual(alerts,[],'No native alert may block the heartbeat');
- assert.equal(d.getElementById('adminNoticeModal').classList.contains('hidden'),false);
- assert.equal(d.getElementById('adminNoticeTitle').textContent,'Только для Администратора');
- // Five heartbeat ticks (15 seconds) while the notice remains open must still reach the server.
  for(let i=0;i<5;i++) for(const cb of heartbeatTimers) cb();
  await tick();
- assert.ok(requests.filter(r=>r.path==='api/heartbeat').length>=5);
- d.getElementById('btnAdminNoticeOk').click();
- assert.ok(d.getElementById('adminNoticeModal').classList.contains('hidden'));
- await tick();
+ assert.ok(requests.filter(r=>r.path==='api/heartbeat').length>=5,'Heartbeat continues while the dropdown is open');
  assert.equal(d.getElementById('btnSaveProperties'),null,'Manual properties save was removed');
- assert.ok(d.getElementById('btnSaveFields').closest('#paramsPanel'));
- assert.ok(d.getElementById('btnConfigurePanel').closest('#etalonActions'),'Configuration sits on the fields toolbar');
- assert.equal(d.getElementById('paramsPanel').classList.contains('hidden'),false);
- assert.equal(d.getElementById('paramsBody').classList.contains('hidden'),true,'Б59: «Конфигурация» при открытии «Параметров» по умолчанию свёрнута');
+ assert.ok(d.getElementById('btnSaveFields').closest('#parametersMenu'));
+ assert.ok(d.getElementById('btnConfigurePanel').closest('#parametersMenu'));
+ assert.equal(d.getElementById('paramsBody').classList.contains('hidden'),true);
  paramsButton.click();
- assert.equal(paramsButton.getAttribute('aria-expanded'),'false','One click closes the open panel');
+ assert.equal(paramsButton.getAttribute('aria-expanded'),'false','One click closes the dropdown');
  assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'));
- assert.ok(d.getElementById('paramsBody').classList.contains('hidden'));
- // «Конфигурация» toggles only the planning-mode body while the whole panel stays collapsed.
- d.getElementById('btnConfigurePanel').click();
- assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Panel itself stays hidden');
- assert.equal(d.getElementById('paramsBody').classList.contains('hidden'),false,'Only the planning body is revealed');
- d.getElementById('btnConfigurePanel').click();
- assert.ok(d.getElementById('paramsBody').classList.contains('hidden'));
- for(let i=0;i<3;i++) {
-  paramsButton.click();
-  assert.equal(paramsButton.getAttribute('aria-expanded'),'false','Reopening still requires four clicks');
- }
+
+ // «Конфигурация» opens the planning panel; the dropdown remains independent.
  paramsButton.click();
- assert.equal(paramsButton.getAttribute('aria-expanded'),'true');
- d.getElementById('btnAdminNoticeOk').click();
+ d.getElementById('btnConfigurePanel').click();
+ assert.ok(!d.getElementById('paramsPanel').classList.contains('hidden'),'Configuration reveals the panel');
+ assert.equal(d.getElementById('paramsBody').classList.contains('hidden'),false,'Configuration reveals planning controls');
+ assert.equal(d.getElementById('btnConfigurePanel').getAttribute('aria-expanded'),'true');
+ assert.ok(d.getElementById('parametersMenu').classList.contains('hidden'));
  paramsButton.click();
- assert.equal(paramsButton.getAttribute('aria-expanded'),'false','Close resets the opening counter');
+ assert.ok(!d.getElementById('paramsBody').classList.contains('hidden'),'Opening the menu preserves user-managed configuration');
+ paramsButton.click();
+ assert.ok(d.getElementById('parametersMenu').classList.contains('hidden'));
+ assert.ok(!d.getElementById('paramsBody').classList.contains('hidden'));
+ paramsButton.click();d.getElementById('btnConfigurePanel').click();
+ assert.ok(d.getElementById('paramsPanel').classList.contains('hidden'),'Configuration closes the panel');
+ assert.ok(d.getElementById('paramsBody').classList.contains('hidden'));
+ paramsButton.click();
+ assert.equal(paramsButton.getAttribute('aria-expanded'),'true','The settings menu reopens with one click');
+ paramsButton.click();
+ assert.equal(paramsButton.getAttribute('aria-expanded'),'false','The settings menu closes with one click');
 
  assert.equal(d.querySelectorAll('#tableBody tr[data-row]').length,2);
  d.querySelector('[data-filter-col="name"]').click();

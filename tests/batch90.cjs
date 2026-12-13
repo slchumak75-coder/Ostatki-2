@@ -31,8 +31,9 @@ const rowsText=(id)=>[...d.querySelectorAll(`#${id} tr`)].map(tr=>tr.textContent
 (async()=>{try{
  await tick();
  // Кнопки стоят рядом с «Конфигурация».
- assert.equal(d.getElementById('btnConfigurePanel').nextElementSibling.id,'btnDuplicates','Б90: «Задвоенный товар» рядом с «Конфигурация»');
- assert.equal(d.getElementById('btnDuplicates').nextElementSibling.id,'btnStaleProducts','Б90: «Неактуальный товар» следом');
+ assert.equal(d.getElementById('btnConfigurePanel').parentElement.id,'parametersMenu','Б90: проверки собраны в меню параметров');
+ assert.equal(d.getElementById('btnCompareEtalon').nextElementSibling.id,'btnDuplicates','Б90: «Задвоенный товар» следует за сравнением');
+ assert.equal(d.getElementById('btnDuplicates').nextElementSibling.id,'btnStaleProducts','Б90: «Неактуальный товар» следует за проверкой дублей');
  // Задвоенный товар.
  d.getElementById('btnDuplicates').click();await tick();
  assert.ok(!d.getElementById('dupModal').classList.contains('hidden'),'Б90: окно задвоенного товара открыто');

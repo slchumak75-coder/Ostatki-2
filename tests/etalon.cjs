@@ -16,12 +16,12 @@ w.URL.createObjectURL=blob=>{blobs.push(blob);return 'blob:test';};w.URL.revokeO
 w.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download);};
 w.fetch=async(path,opts={})=>{
  let body={};if(typeof opts.body==='string')body=JSON.parse(opts.body);calls.push({path,body});
- if(path==='api/properties') {Object.assign(props,body.properties||{});return {ok:true,json:async()=>({properties:props,persisted:true,markedCount:1,directory:'test',nomenclature:{},etalonFileName:'Эталон, 24.10.2026.xlsx'})};}
+ if(path==='api/properties') {Object.assign(props,body.properties||{});return {ok:true,json:async()=>({properties:props,persisted:true,markedCount:1,directory:'test',nomenclature:{},etalonFileName:'Шаблон, 24.10.2026.xlsx'})};}
  if(path==='api/etalon/preview')return {ok:true,json:async()=>({token:'preview',source:'old.xlsx',newSource:'new.xlsx',total:2,marks:1,stocks:1,ratings:0,added:0})};
- if(path==='api/etalon/save-confirmed')return {ok:true,json:async()=>({fileName:'Эталон, 24.10.2026.xlsx',directory:'test',savedAt:'2026-10-24T10:20:30+03:00',etalonLoaded:true})};
- if(path==='api/etalon/export'||path==='api/properties/export')return {ok:true,headers:{get:()=>"attachment; filename*=UTF-8''"+encodeURIComponent('Эталон, 20.10.2026.xlsx')},blob:async()=>new w.Blob(['xlsx'])};
+ if(path==='api/etalon/save-confirmed')return {ok:true,json:async()=>({fileName:'Шаблон, 24.10.2026.xlsx',directory:'test',savedAt:'2026-10-24T10:20:30+03:00',etalonLoaded:true})};
+ if(path==='api/etalon/export'||path==='api/properties/export')return {ok:true,headers:{get:()=>"attachment; filename*=UTF-8''"+encodeURIComponent('Шаблон, 20.10.2026.xlsx')},blob:async()=>new w.Blob(['xlsx'])};
  if(path==='api/etalon/backup')return {ok:true,blob:async()=>new w.Blob([JSON.stringify({version:2,properties:props,nomenclature:{}})],{type:'application/json'})};
- if(path==='api/etalon/import' && failImport)return {ok:false,json:async()=>({error:'Повреждённый эталон'})};
+ if(path==='api/etalon/import' && failImport)return {ok:false,json:async()=>({error:'Повреждённый шаблон'})};
  if(path==='api/etalon/import')return {ok:true,json:async()=>({properties:props,nomenclature:{},etalonLoaded:true,etalonProperties:{...props}})};
  return {ok:true,json:async()=>({report:{items,params:{},warehouses:[],suppliers:[],groups:[],periods:[],fileName:'1C.xlsx'}})};
 };
@@ -31,13 +31,13 @@ const tick=()=>new Promise(r=>setTimeout(r,60));
 const blobText=blob=>new Promise((resolve,reject)=>{const reader=new w.FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsText(blob);});
 (async()=>{
  await tick();
- for(const id of ['btnSaveEtalon','btnExportEtalon'])assert.ok(d.getElementById(id).closest('#paramsPanel'));
+ for(const id of ['btnSaveEtalon','btnExportEtalon'])assert.ok(d.getElementById(id).closest('#parametersMenu'));
  assert.equal(d.getElementById('btnBackupEtalon'),null,'Б41: резервная копия удалена');
  assert.ok(d.getElementById('etalonFileInput').accept.includes('.json'));
  assert.equal(d.getElementById('btnFillOrder'),null,'Б55: «Сделать автозаказ» убрана');
- assert.equal(d.getElementById('btnLoadEtalon'),null,'The direct etalon button was replaced by the upload-choice dialog');
- assert.equal(d.getElementById('btnLoadJournal').nextElementSibling.id,'btnImportOrder');
- assert.equal(d.getElementById('btnImportOrder').nextElementSibling.id,'btnHighlightOrder');
+ assert.equal(d.getElementById('btnLoadEtalon').parentElement.id,'loadMenu','Template loading is grouped in the Load dropdown');
+ assert.equal(d.getElementById('btnLoadJournal'),null,'Journal loading is removed from the UI');
+ assert.equal(d.getElementById('btnImportOrder').parentElement.id,'loadMenu','Order import stays in the Load dropdown');
  assert.equal(d.getElementById('btnHighlightOrder').nextElementSibling.id,'btnOrderHint');
  assert.equal(d.getElementById('btnOrderHint').nextElementSibling.id,'btnAppExit','Б78: «Выход» в шапке перед «Параметры»');
 assert.equal(d.getElementById('btnAppExit').nextElementSibling.id,'btnToggleAdvanced');
@@ -49,10 +49,10 @@ assert.equal(d.getElementById('btnAppExit').nextElementSibling.id,'btnToggleAdva
  assert.equal(calls.filter(c=>c.path==='api/upload').length,0,'Unverified file still cannot reach the upload endpoint');
  const failedInput=d.getElementById('etalonFileInput');failImport=true;
  Object.defineProperty(failedInput,'files',{value:[new w.File(['bad'],'bad.xlsx')],configurable:true});failedInput.dispatchEvent(new w.Event('change'));
- assert.match(d.getElementById('safetyStatus').textContent,/Загрузка эталона…/,'show visible progress while the selected file is importing');await tick();
+ assert.match(d.getElementById('safetyStatus').textContent,/Загрузка шаблона…/,'show visible progress while the selected file is importing');await tick();
  assert.ok(d.getElementById('btnUpload').classList.contains('workbook-ready') && !d.getElementById('btnUpload').disabled,'Failed import keeps buttons usable and green');
  assert.ok(d.getElementById('btnLoadSavedDb').classList.contains('workbook-ready') && !d.getElementById('btnLoadSavedDb').disabled);
- assert.match(d.getElementById('safetyStatus').textContent,/Ошибка загрузки: Повреждённый эталон/,'failed reference import must show a visible diagnostic');failImport=false;
+ assert.match(d.getElementById('safetyStatus').textContent,/Ошибка загрузки: Повреждённый шаблон/,'failed reference import must show a visible diagnostic');failImport=false;
 
  for(const fn of intervals)fn();await tick();
  assert.equal(calls.filter(c=>c.path==='api/etalon/save-confirmed').length,0,'Autosave must not save a reference');
@@ -60,16 +60,16 @@ assert.equal(d.getElementById('btnAppExit').nextElementSibling.id,'btnToggleAdva
  assert.equal(calls.filter(c=>c.path==='api/etalon/save-confirmed').length,1,'Only an explicit click creates a reference');
  assert.equal(d.getElementById('etalonStorageHint'),null,'Duplicated etalon info line under the buttons is removed');
  assert.equal(calls.filter(c=>c.path==='api/etalon/export').length,0,'Saving in the program must not download a file');
- assert.match(d.getElementById('safetyStatus').textContent,/Эталон сохранён.*24\.10\.2026.*\d{2}:\d{2}:\d{2}/,'Etalon info lives in the top status line');
+ assert.match(d.getElementById('safetyStatus').textContent,/Шаблон сохранён.*24\.10\.2026.*\d{2}:\d{2}:\d{2}/,'Etalon info lives in the top status line');
  assert.ok(!d.getElementById('safetyStatus').textContent.includes('test/'),'No directory in the status line');
  assert.equal(blobs.length,0,'Saving in the program must not create a download blob');
  assert.equal(downloads.length,0,'Saving in the program must not initiate a download');
  d.getElementById('btnExportEtalon').click();await tick();
  assert.equal(calls.filter(c=>c.path==='api/etalon/export').length,1,'Only the separate export button downloads a snapshot');
- assert.equal(downloads[0],'Эталон, 20.10.2026.xlsx','Download preserves the saved snapshot date from the server');
+ assert.equal(downloads[0],'Шаблон, 20.10.2026.xlsx','Download preserves the saved snapshot date from the server');
  assert.equal(calls.filter(c=>c.path==='api/etalon/save-confirmed').length,1,'Export must never save/update the reference');
  const input=d.getElementById('etalonFileInput');
- Object.defineProperty(input,'files',{value:[new w.File(['xlsx'],'Эталон.xlsx')],configurable:true});
+ Object.defineProperty(input,'files',{value:[new w.File(['xlsx'],'Шаблон.xlsx')],configurable:true});
  input.dispatchEvent(new w.Event('change',{bubbles:true}));await tick();
  assert.ok(calls.some(c=>c.path==='api/etalon/import'));
  assert.equal(d.getElementById('btnUpload').disabled,false);
@@ -77,7 +77,7 @@ assert.equal(d.getElementById('btnAppExit').nextElementSibling.id,'btnToggleAdva
  assert.equal(calls.filter(c=>c.path==='api/etalon/save-confirmed').length,1,'Loading a reference must not invoke save');
  assert.equal(d.getElementById('etalonFileInput').value,'');
  const css=fs.readFileSync('internal/server/web/styles.css','utf8');
- assert.match(css,/#paramsPanel button\s*\{\s*zoom: 0\.6666666667;/,'New buttons retain the 1.5x size reduction');
+ assert.match(css,/\.header-dropdown\s*\{[^}]*flex-direction:\s*column/s,'Dropdown actions use a vertical layout');
  console.log('Reference actions, failed/successful import gating, blocked file load passed; б41: JSON-копия удалена');
  dom.window.close();
 })().catch(err=>{console.error(err);process.exitCode=1;dom.window.close();});

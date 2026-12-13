@@ -30,8 +30,8 @@ func (s *AppServer) saveExport(w http.ResponseWriter, folder, name string, raw [
 	s.mu.RLock()
 	desktop := s.desktopMode
 	dir, err := s.outputDirLocked(folder)
-	if folder == "Эталон" {
-		// Батч-70: выгрузка эталона — в папку из «Указать путь сохранения».
+	if folder == "Шаблон" || folder == "Эталон" {
+		// Батч-70: выгрузка шаблона — в папку из «Указать путь сохранения».
 		if custom := s.etalonDirSetting(); custom != "" {
 			dir, err = custom, nil
 		}

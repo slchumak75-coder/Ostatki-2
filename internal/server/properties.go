@@ -44,8 +44,10 @@ func (s *AppServer) recoverEtalonLocked(propertiesDir string) (bool, error) {
 	if custom := s.etalonDirSetting(); custom != "" {
 		dirs = append(dirs, custom)
 	}
-	if output, err := s.outputDirLocked("Эталон"); err == nil {
-		dirs = append(dirs, output)
+	for _, folder := range []string{"Шаблон", "Эталон"} {
+		if output, err := s.outputDirLocked(folder); err == nil {
+			dirs = append(dirs, output)
+		}
 	}
 	if workingDir, err := os.Getwd(); err == nil {
 		dirs = append(dirs, workingDir)
@@ -85,7 +87,7 @@ func (s *AppServer) recoverEtalonLocked(propertiesDir string) (bool, error) {
 			continue
 		}
 		if len(catalog.Nomenclature) == 0 {
-			lastErr = fmt.Errorf("%s: каталог эталона пуст", candidatePath)
+			lastErr = fmt.Errorf("%s: каталог шаблона пуст", candidatePath)
 			continue
 		}
 		if catalog.FileName == "" {
@@ -109,14 +111,21 @@ func (s *AppServer) recoverEtalonLocked(propertiesDir string) (bool, error) {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if entry.IsDir() || !strings.HasPrefix(name, "Эталон, ") || !strings.EqualFold(filepath.Ext(name), ".xlsx") {
+			prefix := ""
+			switch {
+			case strings.HasPrefix(name, "Шаблон, "):
+				prefix = "Шаблон, "
+			case strings.HasPrefix(name, "Эталон, "):
+				prefix = "Эталон, " // Read-only compatibility with earlier exports.
+			}
+			if entry.IsDir() || prefix == "" || !strings.EqualFold(filepath.Ext(name), ".xlsx") {
 				continue
 			}
 			info, err := entry.Info()
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			dateText := strings.TrimSuffix(strings.TrimPrefix(name, "Эталон, "), filepath.Ext(name))
+			dateText := strings.TrimSuffix(strings.TrimPrefix(name, prefix), filepath.Ext(name))
 			date, err := time.ParseInLocation("02.01.2006", dateText, time.Local)
 			if err != nil {
 				date = info.ModTime()
@@ -126,7 +135,7 @@ func (s *AppServer) recoverEtalonLocked(propertiesDir string) (bool, error) {
 	}
 	if len(files) == 0 {
 		if lastErr != nil {
-			return false, fmt.Errorf("не удалось восстановить эталон из сохранённых файлов: %w", lastErr)
+			return false, fmt.Errorf("не удалось восстановить шаблон из сохранённых файлов: %w", lastErr)
 		}
 		return false, nil
 	}
@@ -157,7 +166,7 @@ func (s *AppServer) recoverEtalonLocked(propertiesDir string) (bool, error) {
 			continue
 		}
 		if len(records) == 0 {
-			lastErr = fmt.Errorf("%s: в эталоне нет номенклатуры", filepath.Base(candidate.path))
+			lastErr = fmt.Errorf("%s: в шаблоне нет номенклатуры", filepath.Base(candidate.path))
 			continue
 		}
 		catalog := model.NomenclatureCatalog{
@@ -175,7 +184,7 @@ func (s *AppServer) recoverEtalonLocked(propertiesDir string) (bool, error) {
 		}
 		return true, nil
 	}
-	return false, fmt.Errorf("не удалось восстановить эталон из сохранённых Excel-копий: %w", lastErr)
+	return false, fmt.Errorf("не удалось восстановить шаблон из сохранённых Excel-копий: %w", lastErr)
 }
 
 func (s *AppServer) loadPropertiesLocked(latest string) error {
@@ -225,7 +234,7 @@ func (s *AppServer) loadPropertiesLocked(latest string) error {
 		if raw, err := os.ReadFile(etalonPath); err == nil {
 			catalog, decodeErr := xlsx.DecodeNomenclatureCatalog(raw)
 			if decodeErr != nil {
-				etalonReadErr = fmt.Errorf("эталон повреждён: %w", decodeErr)
+				etalonReadErr = fmt.Errorf("шаблон повреждён: %w", decodeErr)
 			} else if len(catalog.Nomenclature) > 0 {
 				s.etalon = catalog.Nomenclature
 				s.etalonSource = catalog.FileName

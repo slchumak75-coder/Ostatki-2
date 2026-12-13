@@ -28,10 +28,10 @@ const tick=()=>new Promise(r=>setTimeout(r,90));
  assert.ok(!exitBtn.closest('#paramsPanel'),'Б78: «Выход» не спрятана в панели параметров');
  // Б78-3: крестик (beforeunload) больше не открывает наш диалог вслепую.
  w.dispatchEvent(new w.Event('beforeunload',{cancelable:true}));await tick();
- assert.ok(d.getElementById('closeConfirmModal').classList.contains('hidden'),'Б78: beforeunload не открывает диалог эталона');
+ assert.ok(d.getElementById('closeConfirmModal').classList.contains('hidden'),'Б78: beforeunload не открывает диалог шаблона');
  // По «Выход» диалог открывается; «Отмена» только закрывает его.
  exitBtn.click();await tick();
- assert.ok(!d.getElementById('closeConfirmModal').classList.contains('hidden'),'Б78: «Выход» открывает вопрос про эталон');
+ assert.ok(!d.getElementById('closeConfirmModal').classList.contains('hidden'),'Б78: «Выход» открывает вопрос про шаблон');
  d.getElementById('btnCloseSaveCancel').click();await tick();
  assert.ok(d.getElementById('closeConfirmModal').classList.contains('hidden'),'Б78: «Отмена» закрывает только диалог');
  assert.ok(!calls.some(c=>c.path==='api/shutdown'),'Б78: после «Отмены» программа не завершается');

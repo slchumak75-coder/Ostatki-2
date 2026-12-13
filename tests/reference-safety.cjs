@@ -6,7 +6,7 @@ let saveWait=null;
 w.scrollTo=()=>{};w.setInterval=(cb,ms)=>{timers.push({cb,ms});return timers.length;};w.URL.createObjectURL=()=> 'blob:safety';w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download);};
 const item={excelRow:8,sku:'001',name:'Товар',warehouse:'Мир',group:'Группа',supplier:'Поставщик',closingStock:10,sumSalesLast12M:5,salesSegment:0,purchasePrice:1,monthlySales:[],finalOrderQty:2};
 const env={report:{items:[item],fileName:'Текущая.xlsx',periods:[],warehouses:[],suppliers:[],groups:[],params:{},totalItems:1},savedFileName:'Сохранена.xlsx',lastSavedAt:'25.10.2026 21:10:15'};
-const reference={etalonLoaded:true,etalonProperties:{},fileName:'Эталон.xlsx',savedAt:'2026-10-25T18:00:00Z'};
+const reference={etalonLoaded:true,etalonProperties:{},fileName:'Шаблон.xlsx',savedAt:'2026-10-25T18:00:00Z'};
 w.fetch=async(path,options={})=>{
  calls.push({path,options});let data=env;
  if(path==='api/db/save'){if(saveWait)await saveWait;return {ok:true,json:async()=>({fileName:'Сохранена.xlsx',savedAt:'25.10.2026 21:20:15'})};}
@@ -25,7 +25,7 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,60));
 const count=path=>calls.filter(x=>x.path===path).length;
 const choose=yes=>d.getElementById(yes?'safetyDialogYes':'safetyDialogNo').click();
 (async()=>{try{
- await tick();assert.match(d.getElementById('safetyStatus').textContent,/Эталон сохранён • 25\.10\.2026, 18:00:00/);assert.ok(!d.getElementById('safetyStatus').textContent.includes('Invalid Date'));
+ await tick();assert.match(d.getElementById('safetyStatus').textContent,/Шаблон сохранён • 25\.10\.2026, 18:00:00/);assert.ok(!d.getElementById('safetyStatus').textContent.includes('Invalid Date'));
  let resolveSave;saveWait=new Promise(resolve=>{resolveSave=resolve;});timers.find(t=>t.ms===180000).cb();await tick();
  const simInput=d.getElementById('stockSimilarityPercent');simInput.value='80';simInput.dispatchEvent(new w.Event('input',{bubbles:true}));resolveSave();await tick();saveWait=null; // Б66: изменение во время сохранения — ввод в «Совпадение» (шапочного поиска больше нет)
  assert.match(d.getElementById('safetyStatus').textContent,/Есть несохранённые изменения/,'Changes arriving during a save must stay dirty');
@@ -33,7 +33,7 @@ const choose=yes=>d.getElementById(yes?'safetyDialogYes':'safetyDialogNo').click
  d.getElementById('btnSaveEtalon').click();await tick();choose(true);await tick();assert.equal(count('api/etalon/save-confirmed'),1);assert.equal(JSON.parse(calls.find(x=>x.path==='api/etalon/save-confirmed').options.body).token,'revision-1');
  d.getElementById('btnCompareEtalon').click();await tick();assert.match(d.querySelector('.comparison-reason').textContent,/Рейтинг снизился/);
  for(const id of ['btnReferenceHistory','btnCompareExport','btnFullBackup','btnFullRestore','btnBackupEtalon','fullRestoreInput'])assert.equal(d.getElementById(id),null,'Б41: кнопка удалена');
- const referenceInput=d.getElementById('etalonFileInput');Object.defineProperty(referenceInput,'files',{configurable:true,value:[new w.File(['ref'],'Эталон.xlsx')]});referenceInput.dispatchEvent(new w.Event('change'));await tick();choose(true);await tick();
+ const referenceInput=d.getElementById('etalonFileInput');Object.defineProperty(referenceInput,'files',{configurable:true,value:[new w.File(['ref'],'Шаблон.xlsx')]});referenceInput.dispatchEvent(new w.Event('change'));await tick();choose(true);await tick();
  const input=d.getElementById('fileInput');Object.defineProperty(input,'files',{configurable:true,value:[new w.File(['x'],'Новая.xlsx')]});input.dispatchEvent(new w.Event('change'));await tick();assert.match(d.getElementById('safetyDialogText').textContent,/Без положительной цены: 3/);choose(false);await tick();assert.equal(count('api/upload'),0,'Cancel preflight must keep active report');
  input.dispatchEvent(new w.Event('change'));await tick();choose(true);await tick();assert.equal(count('api/upload'),1);
  console.log('Reference confirmation/cancel, reasons, preflight cancel/accept and save status passed; б41: резервные/история кнопки удалены');

@@ -43,7 +43,7 @@ func (s *AppServer) handleCompareEtalon(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if len(s.etalon) == 0 {
-		writeError(w, 400, "Сначала сохраните или загрузите эталон")
+		writeError(w, 400, "Сначала сохраните или загрузите шаблон")
 		return
 	}
 	rows := make([]etalonComparisonRow, 0)
@@ -67,7 +67,7 @@ func (s *AppServer) handleCompareEtalon(w http.ResponseWriter, r *http.Request) 
 			writeError(w, 500, err.Error())
 			return
 		}
-		sendXLSXAttachment(w, "Сравнение с эталоном, "+time.Now().Format("02.01.2006")+".xlsx", raw)
+		sendXLSXAttachment(w, "Сравнение с шаблоном, "+time.Now().Format("02.01.2006")+".xlsx", raw)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"rows": rows, "matchedCount": count})

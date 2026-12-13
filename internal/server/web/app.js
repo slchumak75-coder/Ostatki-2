@@ -133,8 +133,8 @@
   let referenceDate='',referenceName='',referenceError='',referenceLoading=false,dialogBusy=false,workRevision=0;
   function renderSafetyStatus(){
     const target=el('safetyStatus');if(!target)return;
-    const refPart=referenceName?`Эталон сохранён${referenceDate?' • '+new Date(referenceDate).toLocaleString('ru-RU'):''}`:'Эталон не загружен';
-    target.textContent=`${refPart}${referenceLoading?' • Загрузка эталона…':''}${referenceError?` • Ошибка загрузки: ${referenceError}`:''}${state.isSavingDb?' • Сохранение…':''}${state.report && state.hasUnsavedChanges?' • Есть несохранённые изменения':''}`;
+    const refPart=referenceName?`Шаблон сохранён${referenceDate?' • '+new Date(referenceDate).toLocaleString('ru-RU'):''}`:'Шаблон не загружен';
+    target.textContent=`${refPart}${referenceLoading?' • Загрузка шаблона…':''}${referenceError?` • Ошибка загрузки: ${referenceError}`:''}${state.isSavingDb?' • Сохранение…':''}${state.report && state.hasUnsavedChanges?' • Есть несохранённые изменения':''}`;
   }
   function safetyDialog(title,lines,fields='',validate=null,opts={}) {
     if(dialogBusy)return Promise.resolve(false);
@@ -185,8 +185,6 @@
     requestAnimationFrame(() => snapTableViewportToRows());
     el('paramsPanel').classList.toggle('hidden', !panelOpen);
     el('paramsBody').classList.toggle('hidden', !bodyOpen);
-    el('btnToggleAdvanced')?.setAttribute('aria-expanded', String(panelOpen));
-    if (el('btnToggleAdvanced')) el('btnToggleAdvanced').textContent = panelOpen ? 'Параметры ▾' : 'Параметры ▸';
     el('btnConfigurePanel')?.setAttribute('aria-expanded', String(bodyOpen));
     el('btnConfigurePanel')?.classList.toggle('btn-active-toggle', bodyOpen);
   }
@@ -205,13 +203,12 @@
     for(const id of ['btnUpload','btnLoadSavedDb']){
       const button=el(id);button.disabled=false;button.setAttribute('aria-disabled','false');
       button.classList.add('workbook-ready');
-      button.title=ready?'Эталон загружен в этом запуске сегодня.':'Эталон за сегодня не загружен. Новая ведомость будет загружена без сравнения с эталоном.';
+      button.title=ready?'Шаблон загружен в этом запуске сегодня.':'Шаблон за сегодня не загружен. Новая ведомость будет загружена без сравнения с шаблоном.';
     }
     return ready;
   }
   function approveReferenceLoad(){referenceApprovedDay=localCalendarDay();syncWorkbookGate();}
   let etalonLoaded = false;
-  let pendingWorkbookAfterEtalon = false;
   function updateEtalon(data) {
     resetActionHistory();
     referenceError = '';
@@ -222,8 +219,8 @@
     if(state.report){refreshExcelTable();renderOverstockView(state.report);}
   }
   let nomenclatureProperties = {};
-  // Батч-70: ключи действующего эталона — чтобы новый товар (которого в
-  // эталоне нет) никогда не получал птичку «+» автоматически.
+  // Батч-70: ключи действующего шаблона — чтобы новый товар (которого в
+  // шаблоне нет) никогда не получал птичку «+» автоматически.
   let etalonPropertyKeys = {};
   // Остаток на момент постановки отметки «+» (батч-35): если остаток вырос — отметка снимается.
   let markStocks = {};
@@ -246,7 +243,7 @@
     if (!res.ok) throw new Error(await res.text());
     const disposition=res.headers?.get('Content-Disposition') || '';
     const fileName=disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    name=name || (fileName ? decodeURIComponent(fileName[1]) : `Эталон, ${new Date().toLocaleDateString('ru-RU')}.xlsx`);
+    name=name || (fileName ? decodeURIComponent(fileName[1]) : `Шаблон, ${new Date().toLocaleDateString('ru-RU')}.xlsx`);
     const url=URL.createObjectURL(await res.blob());
     const link=document.createElement('a');link.href=url;link.download=name;
     isDownloadingFile=true;document.body.appendChild(link);link.click();link.remove();
@@ -280,7 +277,7 @@
       const key = propertyKey(it);
       if (!Object.hasOwn(nomenclatureProperties, key)) continue;
       if (nomenclatureProperties[key]) {
-        // Б70: птички «+» — только ручные. Товар, которого нет в эталоне
+        // Б70: птички «+» — только ручные. Товар, которого нет в шаблоне
         // (новый), автоматически не отмечается; поставленная вручную в
         // этом сеансе птичка (строка уже в staryoRows) не трогается.
         if (etalonLoaded && !Object.hasOwn(etalonPropertyKeys, key) && !state.staryoRows.has(it.excelRow)) continue;
@@ -610,44 +607,6 @@
     return eq === 0 ? '' : fmtInt(eq);
   }
 
-  // Журнал заявок: кружочек с птичкой (прибыло) или цифрой (сколько раз заказывали, не пришло)
-  function renderJournalCell(it) {
-    const row = it.excelRow;
-    let je = state.orderJournal?.get(row);
-    if (!je && state.orderJournalByKey) {
-      const key = it.sku + '|' + (it.warehouse || '');
-      je = state.orderJournalByKey.get(key);
-    }
-    if (!je) return '';
-    if (je.status === 'arrived' || je.arrivedCount > 0) {
-      return `<span class="journal-indicator arrived" title="Заказ прибыл на склад (${je.arrivedCount} раз)">✓</span>`;
-    }
-    if (je.orderCount > 0) {
-      return `<span class="journal-indicator pending" title="Заказывали ${je.orderCount} раз, не пришло">${je.orderCount}</span>`;
-    }
-    return '';
-  }
-
-  // Применить журнал заявок из конверта состояния сервера к клиентскому state
-  function applyEnvelopeToJournal(s) {
-    const ui = (s.state && s.state.uiState) || {};
-    if (ui.orderJournal && typeof ui.orderJournal === 'object') {
-      const mj = new Map();
-      for (const [row, entry] of Object.entries(ui.orderJournal)) {
-        mj.set(Number(row), entry);
-      }
-      const byKey = new Map();
-      for (const [row, entry] of mj) {
-        if (entry && entry.sku) {
-          const k = entry.sku + '|' + (entry.warehouse || '');
-          byKey.set(k, entry);
-        }
-      }
-      s.orderJournal = mj;
-      s.orderJournalByKey = byKey;
-    }
-  }
-
   function calcLineSum(qty, price) {
     const q = Math.max(0, Math.round(Number(qty) || 0));
     const p = Math.round((Number(price) || 0) * 100) / 100;
@@ -975,10 +934,10 @@
       table.style.width = '100%';
       return;
     }
-    // Единицы ширин фиксируем ДО нормировки: pxBase — ПИКСЕЛЬНЫЙ эталон (из него
+    // Единицы ширин фиксируем ДО нормировки: pxBase — ПИКСЕЛЬНЫЙ шаблон (из него
     // считается ширина возвращающегося столбца «+»), записываем его ТОЛЬКО если
     // ширины действительно были в px. Раньше сюда безусловно попадали проценты
-    // как пиксели (≈5.9 вместо ≈80), эталон портился, и столбец «+» возвращался
+    // как пиксели (≈5.9 вместо ≈80), шаблон портился, и столбец «+» возвращался
     // шириной ~24% вместо ~2,4%, расталкивая соседние колонки («разъезд» от
     // кнопки «Актуально» в обе стороны).
     const rawWidths = cols.map(col => col.style.width);
@@ -1014,31 +973,16 @@
     fitTableToViewport(table);
   }
 
-  const JOURNAL_COLUMN_WIDTH_FALLBACK = 32;
-
   function applyTableColumnWidths(table, widths) {
     if (!table || !Array.isArray(widths) || widths.length === 0) return;
     const headRow = table.querySelector('thead tr');
     if (!headRow) return;
-    const allThs = [...headRow.querySelectorAll('th')];
-    // «Журнал» добавлен после версии 7.53. Для сохранённых ведомостей
-    // вставляем его ширину после «Ед.», не теряя пользовательскую раскладку.
-    let normalizedWidths = widths;
-    if (table.id === 'itemsTable' && allThs.some(th => th.dataset.col === 'journal')) {
-      if (normalizedWidths.length === allThs.length - 1) {
-        normalizedWidths = [...normalizedWidths.slice(0, 7), JOURNAL_COLUMN_WIDTH_FALLBACK, ...normalizedWidths.slice(7)];
-      } else if (normalizedWidths.length === allThs.length - 2) {
-        normalizedWidths = [normalizedWidths[0], ...normalizedWidths];
-        normalizedWidths.splice(7, 0, JOURNAL_COLUMN_WIDTH_FALLBACK);
-      }
-    }
-    // Считаем целевые столбцы ДО удаления colgroup: при несоответствии длины ширин
-    // существующая раскладка сохраняется, таблица не остаётся без colgroup.
-    const targetThs = allThs;
-    if (targetThs.length !== normalizedWidths.length) return;
+    const targetThs = [...headRow.querySelectorAll('th')];
+    // Несовпадающие сохранённые ширины не сбрасывают текущую раскладку.
+    if (targetThs.length !== widths.length) return;
     table.querySelector(':scope > colgroup')?.remove();
     const colgroup = document.createElement('colgroup');
-    normalizedWidths.forEach((w, idx) => {
+    widths.forEach((w, idx) => {
       const col = document.createElement('col');
       col.style.width = `${w}px`;
       colgroup.appendChild(col);
@@ -1057,33 +1001,32 @@
   function restoreSavedFields() {
     try {
       const saved = savedColumnWidths;
-      // Старые форматы не содержали маркер порядка колонок; состояние 7.53
-      // сохраняло ширины без колонки «Журнал». Поддерживаем оба шага миграции.
+      // Старые сохранённые раскладки могли содержать удалённый столбец «Журнал».
+      // Убираем его ширину (между «Ед.» и «Рейтингом»), затем сохраняем новую схему.
       let widthsChanged = false;
       const itemsTable = el('itemsTable');
       const count = itemsTable?.querySelector('thead tr')?.querySelectorAll('th').length || 0;
-      const hasJournal = Boolean(itemsTable?.querySelector('thead th[data-col="journal"]'));
-      const legacyCount = count - (hasJournal ? 1 : 0);
+      let itemsWidths = saved.itemsTable;
+      if (saved.__journalColumn === true && Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0) && itemsWidths.length === count + 1) {
+        saved.itemsTable = [...itemsWidths.slice(0, 7), ...itemsWidths.slice(8)];
+        itemsWidths = saved.itemsTable;
+        widthsChanged = true;
+      }
+      if (Object.hasOwn(saved, '__journalColumn')) {
+        delete saved.__journalColumn;
+        widthsChanged = true;
+      }
       if (!saved.__plusFirst) {
-        const itemsWidths = saved.itemsTable;
-        if (legacyCount && Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0)) {
-          if (itemsWidths.length === legacyCount - 1) {
+        if (count && Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0)) {
+          if (itemsWidths.length === count - 1) {
             saved.itemsTable = [itemsWidths[0], ...itemsWidths];
-          } else if (itemsWidths.length === legacyCount) {
+          } else if (itemsWidths.length === count) {
             saved.itemsTable = [itemsWidths[6], ...itemsWidths.slice(0, 6), ...itemsWidths.slice(7)];
-          } else if (itemsWidths.length === legacyCount + 1) {
+          } else if (itemsWidths.length === count + 1) {
             saved.itemsTable = [itemsWidths[7], ...itemsWidths.slice(0, 6), ...itemsWidths.slice(8)];
           }
         }
         saved.__plusFirst = true;
-        widthsChanged = true;
-      }
-      if (hasJournal && !saved.__journalColumn) {
-        const itemsWidths = saved.itemsTable;
-        if (Array.isArray(itemsWidths) && itemsWidths.every(n => Number.isFinite(n) && n > 0) && itemsWidths.length === legacyCount) {
-          saved.itemsTable = [...itemsWidths.slice(0, 7), JOURNAL_COLUMN_WIDTH_FALLBACK, ...itemsWidths.slice(7)];
-        }
-        saved.__journalColumn = true;
         widthsChanged = true;
       }
       if (widthsChanged && !legacyWidthMigrationDone) {
@@ -1120,7 +1063,7 @@
           if (widths && widths.length && widths.every(n => Number.isFinite(n) && n > 0)) saved[id] = widths;
         }
         saved.__plusFirst = true;
-        saved.__journalColumn = true;
+        delete saved.__journalColumn;
         await apiPost('api/column-widths', {widths:saved});
         savedColumnWidths = saved;
         if (Array.isArray(saved.overstockTable)) state.ovColWidths = [...saved.overstockTable];
@@ -2077,7 +2020,7 @@
       return ruCollator.compare(String(va ?? ''), String(vb ?? '')) * mult;
     });
 
-    if(state.comparison) el('comparisonHint').textContent=`Сравнение с эталоном: ${list.length} позиций. Новая номенклатура ИЛИ галочка в эталоне + рост остатка ИЛИ рейтинг 1–5 → 0. Фильтры столбцов и поиск работают по результатам сравнения; в фильтре «Номенклатура» — только свойства сравнения. Для выхода нажмите любую вкладку.`;
+    if(state.comparison) el('comparisonHint').textContent=`Сравнение с шаблоном: ${list.length} позиций. Новая номенклатура ИЛИ галочка в шаблоне + рост остатка ИЛИ рейтинг 1–5 → 0. Фильтры столбцов и поиск работают по результатам сравнения; в фильтре «Номенклатура» — только свойства сравнения. Для выхода нажмите любую вкладку.`;
     state.filteredItems = list;
     state.vStart = 0;
     state.vEnd = 0;
@@ -2179,7 +2122,6 @@
       <td class="sku-cell"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — копировать)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — копировать)">${esc(it.barcode || '')}</span></td>
       <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
-      <td class="journal-cell" data-journal-row="${it.excelRow}">${renderJournalCell(it)}</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
       <td class="num-col col-5digits">${fmtInt(it.sumSalesLast12M)}</td>
       <td class="num-col col-5digits">${fmtStock(it.closingStock)}</td>
@@ -3680,12 +3622,12 @@
     if (sub) {
       if (state.report) {
         const wh = [...state.msFilters.warehouse].join(' + ') || state.report.warehouses?.map((w) => w.warehouse).join(' + ') || 'Все склады';
-        sub.textContent = `Активная ведомость: ${wh} (${state.report.fileName}). Сохранить эталон по текущим данным? Текущая ведомость также будет сохранена. Эталон сохраняется только вручную — автоматически он не записывается.`;
+        sub.textContent = `Активная ведомость: ${wh} (${state.report.fileName}). Сохранить шаблон по текущим данным? Текущая ведомость также будет сохранена. Шаблон сохраняется только вручную — автоматически он не записывается.`;
       } else {
         sub.textContent = 'Свойства номенклатуры будут сохранены при выходе. Закрыть программу?';
       }
     }
-    el('closeConfirmTitle').textContent = state.report ? 'Сохранить эталон?' : 'Закрыть программу?';
+    el('closeConfirmTitle').textContent = state.report ? 'Сохранить шаблон?' : 'Закрыть программу?';
     modal.classList.remove('hidden');
   }
 
@@ -3781,42 +3723,6 @@
       copyTextToClipboard(value, isSku ? 'Артикул скопирован' : 'Штрихкод скопирован');
     }, true);
 
-    // Клик по кружочку журнала заявок — переключить статус прихода/ожидания
-    el('tableBody').addEventListener('click', (e) => {
-      const ind = e.target.closest('.journal-indicator');
-      if (!ind) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const cell = ind.closest('td.journal-cell');
-      if (!cell) return;
-      const row = Number(cell.dataset.journalRow);
-      const it = state.rowMap.get(row) || (state.report?.items?.find((x) => x.excelRow === row));
-      if (!it) return;
-      const key = it.sku + '|' + (it.warehouse || '');
-      let je = state.orderJournal?.get(row);
-      if (!je && state.orderJournalByKey) je = state.orderJournalByKey.get(key);
-      if (!je) {
-        je = { sku: it.sku, name: it.name, warehouse: it.warehouse || '', orderCount: 0, arrivedCount: 0, status: 'pending' };
-      }
-      if (je.status === 'arrived') {
-        // Было пришло — теперь отмечаем как заказано но не пришло
-        je.status = 'pending';
-        je.orderCount = (je.orderCount || 0) + 1;
-        je.arrivedCount = Math.max(0, (je.arrivedCount || 0) - 1);
-      } else {
-        // Было ожидание/ничего — отмечаем как пришло
-        je.status = 'arrived';
-        je.arrivedCount = (je.arrivedCount || 0) + 1;
-        je.orderCount = Math.max(0, (je.orderCount || 0) - 1);
-      }
-      je.lastOrderDate = new Date().toISOString().slice(0, 10);
-      if (!state.orderJournal) state.orderJournal = new Map();
-      state.orderJournal.set(row, je);
-      if (state.orderJournalByKey) state.orderJournalByKey.set(key, je);
-      // Перерисовать только эту ячейку
-      cell.innerHTML = renderJournalCell(it);
-      state.hasUnsavedChanges = true;
-    }, true);
     let nameEditQueue = Promise.resolve();
     function applyNameEditResult(env, row, value, input) {
       const returnedItem = env?.report?.items?.find(item => Number(item.excelRow) === row);
@@ -3910,18 +3816,6 @@
     });
     // Б77: окно предпросмотра перекрывает основную кнопку — своя рядом.
     el('btnSaveFieldsPreview')?.addEventListener('click', saveFields);
-    function closeAdminNotice() {
-      el('adminNoticeModal').classList.add('hidden');
-      el('btnToggleAdvanced').focus();
-    }
-    el('btnAdminNoticeOk').addEventListener('click', closeAdminNotice);
-    el('adminNoticeModal').addEventListener('click', e => {
-      if (e.target === el('adminNoticeModal')) closeAdminNotice();
-    });
-    el('adminNoticeModal').addEventListener('keydown', e => {
-      if (e.key === 'Tab') { e.preventDefault(); el('btnAdminNoticeOk').focus(); }
-    });
-    let paramsClicks = 0;
     syncPropertyFilters();
     // Батч-59: «Продажи 12 мес.» и «Актуально» переключаются одним кликом.
     for (const [id, field] of [['btnSales12','sales12Only'], ['btnRelevant','unmarkedOnly']]) {
@@ -3943,7 +3837,7 @@
         if(generation!==comparisonGeneration || epoch!==state.clientEpoch)return;
         state.comparison=new Map((data.rows||[]).map(row=>[Number(row.excelRow),row]));
         // Б70: уведомление о птичках, снятых автоматически (товар «ожил»
-        // или остаток вырос по сравнению с эталоном).
+        // или остаток вырос по сравнению с шаблоном).
         const unmarked=(data.rows||[]).filter(row=>row.etalonChecked&&row.stockIncreased).length;
         if(unmarked)showToast(`Сняты птички «+» (остаток вырос): ${unmarked} поз.`);
         closeExcelFilter();hideRatingChartPopover();switchTabUI('table');
@@ -3952,24 +3846,24 @@
       } catch(err) {if(generation===comparisonGeneration)showToast(`Ошибка сравнения: ${err.message}`);}
       finally {button.disabled=false;}
     });
-    // Б70: эталон сохраняется ТОЛЬКО вручную — этой функцией пользуются
-    // кнопка «Сохранить эталон Номенклатуры» и вопрос при выходе.
+    // Б70: шаблон сохраняется ТОЛЬКО вручную — этой функцией пользуются
+    // кнопка «Сохранить шаблон Номенклатуры» и вопрос при выходе.
     async function saveEtalonWithConfirm(epoch) {
       await syncProperties();
       const preview=await apiGet('api/etalon/preview');
-      if(!await safetyDialog('Заменить действующий эталон?',`Действующий эталон: ${preview.source||'источник неизвестен'} • ${preview.savedAt||'не сохранён'}\nНовый источник: ${preview.newSource}\nПозиций: ${preview.total}\nИзменится галочек: ${preview.marks}\nОстатков: ${preview.stocks}\nРейтингов: ${preview.ratings}\nДобавится новых строк: ${preview.added}\n\nПредыдущий эталон останется в истории (до 10 версий).`))return false;
+      if(!await safetyDialog('Заменить действующий шаблон?',`Действующий шаблон: ${preview.source||'источник неизвестен'} • ${preview.savedAt||'не сохранён'}\nНовый источник: ${preview.newSource}\nПозиций: ${preview.total}\nИзменится галочек: ${preview.marks}\nОстатков: ${preview.stocks}\nРейтингов: ${preview.ratings}\nДобавится новых строк: ${preview.added}\n\nПредыдущий шаблон останется в истории (до 10 версий).`))return false;
       const result=await apiPost('api/etalon/save-confirmed',{token:preview.token}, {unabortable:true});
       if(epoch===state.clientEpoch && result.state) keepPropertyRowsStable(()=>applyEnvelope(result.state));
       updateEtalon(result);
       exitComparison(true);
-      showToast(`Эталон сохранён: ${formatStorageStatus(result.fileName,result.savedAt)}`);
+      showToast(`Шаблон сохранён: ${formatStorageStatus(result.fileName,result.savedAt)}`);
       return true;
     }
     el('btnSaveEtalon').addEventListener('click', async () => {
       const epoch=state.clientEpoch;
       const button=el('btnSaveEtalon');button.disabled=true;
       try { await saveEtalonWithConfirm(epoch); }
-      catch(err) {showToast(`Ошибка сохранения эталона: ${err.message}`);}
+      catch(err) {showToast(`Ошибка сохранения шаблона: ${err.message}`);}
       finally {button.disabled=false;}
     });
     el('btnExportEtalon').addEventListener('click',async()=>{
@@ -3977,41 +3871,20 @@
       try {
         // Export the stored snapshot only; never save/refresh it implicitly.
         const exported=await downloadNomenclature('api/etalon/export');
-        showToast(exported?.fileName?`Сохранённый эталон выгружен: Загрузки / Эталон • ${exported.fileName}. Рейтинг и остаток не изменены.`:'Сохранённый эталон выгружен. Рейтинг и остаток не изменены.');
-      } catch(err) {showToast(`Ошибка выгрузки эталона: ${err.message}`);}
+        showToast(exported?.fileName?`Сохранённый шаблон выгружен: Загрузки / Шаблон • ${exported.fileName}. Рейтинг и остаток не изменены.`:'Сохранённый шаблон выгружен. Рейтинг и остаток не изменены.');
+      } catch(err) {showToast(`Ошибка выгрузки шаблона: ${err.message}`);}
       finally {button.disabled=false;}
     });
-    // Б70: «Указать путь сохранения» — папки эталона, ведомости и журнала заявок.
+    // Папки шаблона и текущей ведомости; журнал продолжает обслуживаться API и сохраняется отдельно.
     el('btnSavePaths').addEventListener('click', async () => {
       el('savePathsModal').classList.remove('hidden');
       try {
         const data = await apiGet('api/settings/paths');
+        state.saveJournalDir = data.journalDir || state.saveJournalDir || '';
         el('savePathEtalon').value = data.etalonCustom ? data.etalonDir : '';
         el('savePathWorkbook').value = data.workbookCustom ? data.workbookDir : '';
-        el('savePathJournal').value = data.journalCustom ? data.journalDir : '';
-        el('savePathEtalonHint').textContent = `Сейчас эталон сохраняется: ${data.etalonDir}`;
+        el('savePathEtalonHint').textContent = `Сейчас шаблон сохраняется: ${data.etalonDir}`;
         el('savePathWorkbookHint').textContent = `Сейчас ведомости сохраняются: ${data.workbookDir}`;
-        el('savePathJournalHint').textContent = `Сейчас журнал заявок сохраняется: ${data.journalDir}`;
-        // Попробуем загрузить журнал из папки журнала, если там есть файл
-        if (data.journalDir) {
-          try {
-            const jd = await apiGet('api/settings/load-journal');
-            if (jd.found && jd.orderJournal) {
-              const mj = new Map();
-              for (const [row, entry] of Object.entries(jd.orderJournal)) mj.set(Number(row), entry);
-              const byKey = new Map();
-              for (const [row, entry] of mj) {
-                if (entry && entry.sku) {
-                  const k = entry.sku + '|' + (entry.warehouse || '');
-                  byKey.set(k, entry);
-                }
-              }
-              state.orderJournal = mj;
-              state.orderJournalByKey = byKey;
-              showToast(`Журнал заявок загружен из папки: ${mj.size} записей`);
-            }
-          } catch (_) {}
-        }
       } catch (err) { showToast(err.message); }
     });
     el('btnSavePathsOk').addEventListener('click', async () => {
@@ -4020,7 +3893,7 @@
         await apiPost('api/settings/paths', {
           etalonDir: el('savePathEtalon').value.trim(),
           workbookDir: el('savePathWorkbook').value.trim(),
-          journalDir: el('savePathJournal').value.trim(),
+          journalDir: state.saveJournalDir || '',
         }, {unabortable:true});
         el('savePathsModal').classList.add('hidden');
         showToast('Пути сохранения обновлены');
@@ -4034,9 +3907,8 @@
         if (res.path) el(inputId).value = res.path;
       } catch (err) { showToast(`Не удалось выбрать папку: ${err.message}`); }
     }
-    el('btnPickEtalonDir').addEventListener('click', () => pickFolderInto('savePathEtalon', 'Папка сохранения эталона'));
+    el('btnPickEtalonDir').addEventListener('click', () => pickFolderInto('savePathEtalon', 'Папка сохранения шаблона'));
     el('btnPickWorkbookDir').addEventListener('click', () => pickFolderInto('savePathWorkbook', 'Папка сохранения текущей ведомости'));
-    el('btnPickJournalDir').addEventListener('click', () => pickFolderInto('savePathJournal', 'Папка сохранения журнала заявок'));
     el('btnCloseSavePaths').addEventListener('click', () => el('savePathsModal').classList.add('hidden'));
     el('btnSavePathsCancel').addEventListener('click', () => el('savePathsModal').classList.add('hidden'));
 
@@ -4519,8 +4391,8 @@
         if (lastSaleIdx < 0) continue; // ещё ни разу не продавался — новый товар
         if (staleCmpMap) {
           const row = staleCmpMap.get(it.excelRow);
-          // Б92: по эталону исключаем только выросший остаток. «Новый» — это
-          // ни разу не продававшийся (отсечён выше), а не «нет в эталоне»:
+          // Б92: по шаблону исключаем только выросший остаток. «Новый» — это
+          // ни разу не продававшийся (отсечён выше), а не «нет в шаблоне»:
           // из-за isNew раньше пропадали товары с 7–20 месяцами молчания.
           if (row && row.stockIncreased) continue;
         }
@@ -4543,7 +4415,7 @@
         });
       }
       staleRenderedRows=rows;
-      el('staleSub').textContent=`Товар с остатком, который не продавался указанное число месяцев. Новый товар (ещё ни разу не продавался) не показывается.${staleCmpMap?' По загруженному эталону также исключён товар, чей остаток вырос.':' Загрузите эталон, чтобы также исключать товар с выросшим остатком.'} Галочка слева помечает товар неактуальным (отметка «+», как в главной таблице).`;
+      el('staleSub').textContent=`Товар с остатком, который не продавался указанное число месяцев. Новый товар (ещё ни разу не продавался) не показывается.${staleCmpMap?' По загруженному шаблону также исключён товар, чей остаток вырос.':' Загрузите шаблон, чтобы также исключать товар с выросшим остатком.'} Галочка слева помечает товар неактуальным (отметка «+», как в главной таблице).`;
       const headers=[['mark','Неакт.','scan-mark'],['warehouse','Склад',''],['sku','Артикул',''],['name','Наименование','col-name'],['rating','Рейтинг','seg-col'],['stock','Остаток','num'],['price','Цена','num'],['retail','Розничная цена','num'],['lastSale','Последняя продажа',''],['silent','Месяцев без продаж','num']];
       const parts=[`<table class="scan-table"><thead><tr>${headers.map(([key,label,cls])=>scanHeader('stale',key,label,cls)).join('')}</tr></thead><tbody>`];
       for(const r of rows){
@@ -4683,18 +4555,17 @@
       exportScanTable(`Неактуальный товар, ${new Date().toLocaleDateString('ru-RU')}.xlsx`, 'Неактуальный товар', headers, rows, [5, 6, 7, 9]);
     });
 
-    el('btnLoadJournal').addEventListener('click',()=>el('journalFileInput').click());
     el('etalonFileInput').addEventListener('change',async e=>{
       const file=e.target.files?.[0];if(!file)return;
       const epoch=state.clientEpoch;
-      const button=el('btnLoadEtalon') || el('btnPickEtalonFile');if(button)button.disabled=true;
+      const button=el('btnLoadEtalon');if(button)button.disabled=true;
       referenceError='';referenceLoading=true;renderSafetyStatus();
       try {
         await syncProperties();
-        if(etalonLoaded && !await safetyDialog('Заменить эталон из файла?',`Текущий эталон: ${referenceName}\nНовый файл: ${file.name}\nРабочие галочки будут применены из загруженного эталона. Предыдущий эталон останется в истории.`))return;
+        if(etalonLoaded && !await safetyDialog('Заменить шаблон из файла?',`Текущий шаблон: ${referenceName}\nНовый файл: ${file.name}\nРабочие галочки будут применены из загруженного шаблона. Предыдущий шаблон останется в истории.`))return;
         const form=new FormData();form.append('file',file);
         const res=await fetch('api/etalon/import',{method:'POST',body:form});
-        const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось загрузить эталон');
+        const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось загрузить шаблон');
         updateEtalon(data);
         if(etalonLoaded)approveReferenceLoad();
         nomenclatureProperties=data.properties||{};
@@ -4703,45 +4574,13 @@
         exitComparison();
         if(epoch===state.clientEpoch && data.state)applyEnvelope(data.state);
         applyNomenclatureProperties();
-        if(pendingWorkbookAfterEtalon){pendingWorkbookAfterEtalon=false;el('fileInput').click();return;}
-        showToast('Эталон загружен в программу. Рейтинг и остаток эталона сохранены; рабочие остатки 1С не изменены.');
+        showToast('Шаблон загружен в программу. Рейтинг и остаток шаблона сохранены; рабочие остатки 1С не изменены.');
       } catch(err) {
         referenceError = err.message || 'неизвестная ошибка';
         renderSafetyStatus();
-        showToast(`Ошибка загрузки эталона: ${referenceError}`);
+        showToast(`Ошибка загрузки шаблона: ${referenceError}`);
       }
       finally {referenceLoading=false;renderSafetyStatus();e.target.value='';if(button)button.disabled=false;}
-    });
-    el('journalFileInput').addEventListener('change',async e=>{
-      const file=e.target.files?.[0];if(!file)return;
-      const button=el('btnLoadJournal');button.disabled=true;
-      try {
-        const text=await file.text();
-        const data=JSON.parse(text);
-        if(!data || typeof data!=='object')throw new Error('Неверный формат файла журнала');
-        const journal=data.orderJournal||data.journal||data;
-        if(!journal || typeof journal!=='object')throw new Error('В файле не найден журнал заявок');
-        const newJournal=new Map();
-        for(const [row,entry] of Object.entries(journal)){
-          newJournal.set(Number(row),entry);
-        }
-        const byKey=new Map();
-        for(const [row,entry] of newJournal){
-          if(entry && entry.sku){
-            const k=entry.sku+'|'+(entry.warehouse||'');
-            byKey.set(k,entry);
-          }
-        }
-        state.orderJournal=newJournal;
-        state.orderJournalByKey=byKey;
-        applyEnvelopeToJournal(state);
-        showToast(`Журнал заявок загружен: ${newJournal.size} записей`);
-      } catch(err) {
-        showToast(`Ошибка загрузки журнала: ${err.message}`);
-      } finally {
-        button.disabled=false;
-        e.target.value='';
-      }
     });
     el('btnExportRadar').addEventListener('click',async()=>{
       const button=el('btnExportRadar');button.disabled=true;
@@ -4988,26 +4827,69 @@
       if (state.report) renderOverstockView(state.report);
     });
 
-    function setParamsPanelVisible(opening) {
-      if (opening && ++paramsClicks < 4) return;
-      paramsClicks = 0;
-      if (opening) {
-        // Native alert blocks JS heartbeats and can shut down the desktop server.
-        el('adminNoticeModal').classList.remove('hidden');
-        el('btnAdminNoticeOk').focus();
+    const headerMenus = [
+      {button:el('btnLoadMenu'), menu:el('loadMenu')},
+      {button:el('btnToggleAdvanced'), menu:el('parametersMenu')},
+    ];
+    function closeHeaderMenus(returnFocus=false) {
+      let focusTarget=null;
+      for(const entry of headerMenus) {
+        if(!entry.menu.classList.contains('hidden')) {
+          if(returnFocus)focusTarget=entry.button;
+          entry.menu.classList.add('hidden');
+        }
+        entry.button.setAttribute('aria-expanded','false');
       }
-      // «Параметры» владеет только плашкой. Закрытие сворачивает и тело, но открытие
-      // показывает тело лишь пока «Конфигурация» не управляла им самостоятельно.
-      // Батч-59: при открытии «Параметров» режим «Конфигурация» по умолчанию свёрнут.
-      const bodyOpen = false;
-      syncPlanningChrome(opening, bodyOpen);
-      if (state.report) state.hasUnsavedChanges = true;
+      if(returnFocus)focusTarget?.focus();
     }
+    function setHeaderMenuOpen(entry,open) {
+      closeHeaderMenus();
+      if(!open)return false;
+      entry.menu.classList.remove('hidden');
+      entry.button.setAttribute('aria-expanded','true');
+      return true;
+    }
+    for(const entry of headerMenus) {
+      entry.button.addEventListener('click',event=>{
+        event.stopPropagation();
+        setHeaderMenuOpen(entry,entry.menu.classList.contains('hidden'));
+      });
+      entry.button.addEventListener('keydown',event=>{
+        if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+        event.preventDefault();
+        if(entry.menu.classList.contains('hidden')&&!setHeaderMenuOpen(entry,true))return;
+        const items=[...entry.menu.querySelectorAll('button[role^="menuitem"]:not(:disabled)')];
+        (event.key==='ArrowUp'?items.at(-1):items[0])?.focus();
+      });
+      entry.menu.addEventListener('click',event=>{
+        if(event.target.closest('[role^="menuitem"]'))closeHeaderMenus();
+      });
+      entry.menu.addEventListener('keydown',event=>{
+        const items=[...entry.menu.querySelectorAll('button[role^="menuitem"]:not(:disabled)')];
+        const current=items.indexOf(document.activeElement);
+        let next=null;
+        if(event.key==='ArrowDown')next=(current+1+items.length)%items.length;
+        else if(event.key==='ArrowUp')next=(current-1+items.length)%items.length;
+        else if(event.key==='Home')next=0;
+        else if(event.key==='End')next=items.length-1;
+        else if(event.key==='Escape') {
+          event.preventDefault();event.stopPropagation();closeHeaderMenus(true);return;
+        }
+        if(next!==null&&items.length){event.preventDefault();items[next].focus();}
+      });
+    }
+    document.addEventListener('click',event=>{
+      if(!headerMenus.some(({button,menu})=>button.contains(event.target)||menu.contains(event.target)))closeHeaderMenus();
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||!headerMenus.some(({menu})=>!menu.classList.contains('hidden')))return;
+      event.preventDefault();event.stopPropagation();closeHeaderMenus(true);
+    });
     function setPlanningBodyVisible(opening) {
       paramsBodyUserManaged = true;
-      syncPlanningChrome(!el('paramsPanel').classList.contains('hidden'), opening);
+      syncPlanningChrome(opening, opening);
+      if(state.report)state.hasUnsavedChanges=true;
     }
-    el('btnToggleAdvanced').addEventListener('click', () => setParamsPanelVisible(el('paramsPanel').classList.contains('hidden')));
     el('btnConfigurePanel').addEventListener('click', () => setPlanningBodyVisible(el('paramsBody').classList.contains('hidden')));
 
     [
@@ -5562,7 +5444,7 @@
       state.pendingOverrides.set(rowNum, val);
       const done = (async () => {
       try {
-        // Неабортируемо: сброс активных запросов (загрузка ведомости/эталона) не должен
+        // Неабортируемо: сброс активных запросов (загрузка ведомости/шаблона) не должен
         // оставлять количество несохранённым — иначе блокируется «Очистить» у поставщика.
         const env = await apiPost('api/override', { excelRow: rowNum, value: val, transfer: isTransfer }, { unabortable: true });
         if (state.pendingOverrides.get(rowNum) === val) {
@@ -6127,7 +6009,7 @@
         const warehouse = clearOrderBtn.dataset.clearWh || '';
         const summary = (state.report?.suppliers || []).find(row => normalizeSupName(row.supplier) === supplier && (row.warehouse || '') === warehouse);
         const approved = await safetyDialog('Очистить заказ поставщика?',
-          `Поставщик: ${supplier}\nСклад: ${warehouse || '(не указан)'}\nСумма заказа: ${fmtMoney(summary?.totalOrderCost || 0)} руб.\n\nБудут очищены количества только этого поставщика на этом складе. Другие склады, поставщики, галочки и эталон не изменятся.`);
+          `Поставщик: ${supplier}\nСклад: ${warehouse || '(не указан)'}\nСумма заказа: ${fmtMoney(summary?.totalOrderCost || 0)} руб.\n\nБудут очищены количества только этого поставщика на этом складе. Другие склады, поставщики, галочки и шаблон не изменятся.`);
         if (approved) await clearSupplierOrderOnWarehouse(supplier, warehouse, clearOrderBtn);
         return;
       }
@@ -6197,18 +6079,9 @@
     el('orderPreviewModal').addEventListener('click',e=>{if(e.target===el('orderPreviewModal'))closeOrderPreview();});
     el('orderPreviewModal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closeOrderPreview();}if(e.key==='Tab'){const focusables=[...el('orderPreviewModal').querySelectorAll('button,input')].filter(x=>!x.disabled);if(!focusables.length)return;const first=focusables[0],last=focusables[focusables.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
 
-    // «Загрузить новую ведомость» открывает выбор из трёх действий: ведомость,
-    // эталон или отмена (возврат в основное меню без каких-либо проверок).
-    el('btnUpload').addEventListener('click', () => {
-      const modal=el('uploadChoiceModal');modal.classList.remove('hidden');modal._returnFocus=document.activeElement;el('btnPickWorkbookFile').focus();
-    });
-    const closeUploadChoice=()=>{const modal=el('uploadChoiceModal');modal.classList.add('hidden');modal._returnFocus?.focus();};
-    el('btnCloseUploadChoice').addEventListener('click',closeUploadChoice);
-    el('btnCancelUploadChoice').addEventListener('click',closeUploadChoice);
-    el('uploadChoiceModal').addEventListener('click',e=>{if(e.target===el('uploadChoiceModal'))closeUploadChoice();});
-    el('uploadChoiceModal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closeUploadChoice();}if(e.key==='Tab'){e.preventDefault();el('btnPickWorkbookFile').focus();}});
-    el('btnPickWorkbookFile').addEventListener('click',()=>{closeUploadChoice();el('fileInput').click();});
-    el('btnPickEtalonFile').addEventListener('click',()=>{closeUploadChoice();el('etalonFileInput').click();});
+    // Элементы меню «Загрузить» сразу запускают соответствующее действие.
+    el('btnUpload').addEventListener('click', () => { closeHeaderMenus(); el('fileInput').click(); });
+    el('btnLoadEtalon').addEventListener('click', () => { closeHeaderMenus(); el('etalonFileInput').click(); });
     el('fileInput').addEventListener('change', (e) => {
       uploadExcelFile(e.target.files?.[0]);
       e.target.value = '';
@@ -6323,7 +6196,7 @@
       }
     });
 
-    // Б77: кнопка «Выход» открывает вопрос «Сохранить эталон?» —
+    // Б77: кнопка «Выход» открывает вопрос «Сохранить шаблон?» —
     // раньше диалог существовал, но его ничего не открывало.
     el('btnAppExit')?.addEventListener('click', () => openCloseConfirmModal());
     el('btnCloseSaveCancel').addEventListener('click', () => {
@@ -6349,11 +6222,11 @@
           if (noBtn) noBtn.disabled = false;
           return;
         }
-        // Б70: при выходе спрашиваем «Сохранить эталон?» — эталон пишется
+        // Б70: при выходе спрашиваем «Сохранить шаблон?» — шаблон пишется
         // только вручную, этим явным подтверждением.
         let etalonSaved = false;
         try { etalonSaved = await saveEtalonWithConfirm(state.clientEpoch); }
-        catch (err) { showToast(`Ошибка сохранения эталона: ${err.message}`); }
+        catch (err) { showToast(`Ошибка сохранения шаблона: ${err.message}`); }
         if (!etalonSaved) {
           if (yesBtn) yesBtn.disabled = false;
           if (noBtn) noBtn.disabled = false;
@@ -6371,7 +6244,7 @@
         if (yesBtn) yesBtn.disabled = false;
         if (noBtn) noBtn.disabled = false;
       };
-      // Б77: «Не сохранять» относится только к эталону — ведомость при
+      // Б77: «Не сохранять» относится только к шаблону — ведомость при
       // выходе сохраняется автоматически в любом случае.
       if (!(await saveProperties(false))) { stay(); return; }
       if (state.report) {
@@ -6383,9 +6256,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (!el('adminNoticeModal').classList.contains('hidden')) {
-          closeAdminNotice();
-        } else if (!el('closeConfirmModal')?.classList.contains('hidden')) {
+        if (!el('closeConfirmModal')?.classList.contains('hidden')) {
           closeCloseConfirmModal();
         } else if (!el('savedDbModal')?.classList.contains('hidden')) {
           closeSavedDbModal();
@@ -6416,7 +6287,7 @@
       if (state.report || propertiesDirty || state.hasUnsavedChanges) {
         // Б78: только системный вопрос браузера, без нашего диалога
         // «вслепую»: «Отмена» = просто продолжить работу, а вопрос
-        // «Сохранить эталон?» задаёт кнопка «Выход» до закрытия.
+        // «Сохранить шаблон?» задаёт кнопка «Выход» до закрытия.
         // Ведомость при закрытии сохранит сервер (автосейв при завершении).
         e.preventDefault();
         e.returnValue = '';
@@ -6886,7 +6757,7 @@
         try{
           const supplierRows=(state.report?.suppliers||[]).filter(row=>normalizeSupName(row.supplier)===supplier).sort((a,b)=>ruCollator.compare(a.warehouse||'',b.warehouse||''));
           const whLabel=wh=>wh?(wh.startsWith('Склад')?wh:`Склад ${wh}`):'(Склад не указан)';
-          const choice=await safetyDialog('Очистить заказ поставщика?',`Поставщик: ${supplier}\nНажмите кнопку склада. Будет очищен заказ только на выбранном складе, включая ручные количества и «пер». Другие склады, поставщики, галочки и эталон не изменятся.`,'',null,{choices:supplierRows.map((row,index)=>({label:`${whLabel(row.warehouse||'')} + ${fmtMoney(row.totalOrderCost||0)} руб.`,value:index}))});
+          const choice=await safetyDialog('Очистить заказ поставщика?',`Поставщик: ${supplier}\nНажмите кнопку склада. Будет очищен заказ только на выбранном складе, включая ручные количества и «пер». Другие склады, поставщики, галочки и шаблон не изменятся.`,'',null,{choices:supplierRows.map((row,index)=>({label:`${whLabel(row.warehouse||'')} + ${fmtMoney(row.totalOrderCost||0)} руб.`,value:index}))});
           if(typeof choice!=='number')return;
           const warehouse=supplierRows[choice]?.warehouse||'';
           if(epoch!==state.clientEpoch)return;
@@ -7091,14 +6962,13 @@
           }
           state.orderJournal = mj;
           state.orderJournalByKey = byKey;
-          showToast(`Журнал заявок восстановлен: ${mj.size} записей`);
         }
       } catch (err) { /* настройки ещё не сохранялись — это нормально */ }
       // «Режим планирования» при загрузке программы всегда свёрнут.
       paramsBodyUserManaged = false;syncPlanningChrome(false, false);
       if (state.report) {await syncProperties().catch(err=>showToast(err.message));clearTimeout(historyTimer);await recordActionHistory();}
     } catch (err) {
-      referenceError = err.message || 'не удалось прочитать сохранённый эталон';
+      referenceError = err.message || 'не удалось прочитать сохранённый шаблон';
       renderSafetyStatus();
       el('fileMetaLine').textContent = 'Откройте или перетащите файл Ведомости (.xlsx) для начала работы';
       showToast(err.message);

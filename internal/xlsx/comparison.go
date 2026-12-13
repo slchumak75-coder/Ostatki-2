@@ -17,7 +17,7 @@ type ComparisonExportRow struct {
 func GenerateComparisonXLSX(items []ComparisonExportRow) ([]byte, error) {
 	var sheet strings.Builder
 	sheet.WriteString(`<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="22" customWidth="1"/><col min="3" max="3" width="50" customWidth="1"/><col min="4" max="7" width="20" customWidth="1"/><col min="8" max="8" width="65" customWidth="1"/></cols><sheetData><row r="1">`)
-	for i, h := range []string{"Склад", "Артикул", "Номенклатура", "Остаток эталона", "Остаток текущий", "Рейтинг эталона", "Рейтинг текущий", "Причина"} {
+	for i, h := range []string{"Склад", "Артикул", "Номенклатура", "Остаток шаблона", "Остаток текущий", "Рейтинг шаблона", "Рейтинг текущий", "Причина"} {
 		sheet.WriteString(inlineStrCell(ColIndexToLetters(i+1)+"1", 1, h))
 	}
 	sheet.WriteString(`</row>`)
@@ -56,7 +56,7 @@ func GenerateComparisonXLSX(items []ComparisonExportRow) ([]byte, error) {
 			raw = []byte(sheet.String())
 		}
 		if f.Name == "xl/workbook.xml" {
-			raw = bytes.ReplaceAll(raw, []byte(`name="Старьё"`), []byte(`name="Сравнение с эталоном"`))
+			raw = bytes.ReplaceAll(raw, []byte(`name="Старьё"`), []byte(`name="Сравнение с шаблоном"`))
 		}
 		if err := addZipPart(zw, f.Name, raw); err != nil {
 			return nil, err

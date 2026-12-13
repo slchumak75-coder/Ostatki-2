@@ -9,7 +9,7 @@ w.fetch=async(path,options={})=>{
  const body=options.body?JSON.parse(options.body):null;
  calls.push({path,body,method:options.method||''});
  if(path==='api/properties')return {ok:true,json:async()=>({properties:{},etalonLoaded:false})};
- if(path==='api/settings/paths'&&!options.method)return {ok:true,json:async()=>({workbookDir:'D:\\Ведомости',etalonDir:'D:\\Эталоны',workbookCustom:true,etalonCustom:true})};
+ if(path==='api/settings/paths'&&!options.method)return {ok:true,json:async()=>({workbookDir:'D:\\Ведомости',etalonDir:'D:\\Шаблоны',workbookCustom:true,etalonCustom:true})};
  if(path==='api/settings/pick-folder')return {ok:true,json:async()=>({path:'D:\\Выбранная папка',cancelled:false})};
  if(path==='api/settings/mail'&&!options.method)return {ok:true,json:async()=>({host:'',port:0,username:'u@mail.ru',from:'',useTLS:false,hasPassword:false,configured:false})};
  if(path==='api/settings/mail')return {ok:true,json:async()=>({saved:true})};

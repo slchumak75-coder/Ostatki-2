@@ -171,7 +171,7 @@ func (s *AppServer) handleFullRestore(w http.ResponseWriter, r *http.Request) {
 		case "etalon.json":
 			ref, err = xlsx.DecodeNomenclatureCatalog(data)
 			if err == nil && len(ref.Nomenclature) == 0 {
-				err = fmt.Errorf("пустой эталон")
+				err = fmt.Errorf("пустой шаблон")
 			}
 		case "properties.json":
 			props, err = xlsx.DecodeNomenclatureCatalog(data)

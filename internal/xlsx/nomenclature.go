@@ -54,18 +54,18 @@ func ValidateNomenclature(r model.NomenclatureRecord) error {
 	if r.ReferenceRows != "" {
 		var rows []model.NomenclatureRecord
 		if err := json.Unmarshal([]byte(r.ReferenceRows), &rows); err != nil || len(rows) < 2 {
-			return fmt.Errorf("неверные строки эталона")
+			return fmt.Errorf("неверные строки шаблона")
 		}
 		key := NomenclaturePropertyKey(r.SKU, r.Group, r.Name, r.Warehouse)
 		for _, row := range rows {
 			if row.ReferenceRows != "" {
-				return fmt.Errorf("вложенные строки эталона недопустимы")
+				return fmt.Errorf("вложенные строки шаблона недопустимы")
 			}
 			if err := ValidateNomenclature(row); err != nil {
 				return err
 			}
 			if NomenclaturePropertyKey(row.SKU, row.Group, row.Name, row.Warehouse) != key {
-				return fmt.Errorf("строка эталона относится к другому товару")
+				return fmt.Errorf("строка шаблона относится к другому товару")
 			}
 		}
 	}

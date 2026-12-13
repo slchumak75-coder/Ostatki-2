@@ -11,10 +11,10 @@ comparison.push({excelRow:14,isNew:true,matches:true,currentRating:4,reason:'н�
 let deferred=null,fail=false;
 w.fetch=async(path,opts={})=>{
  calls.push(path);
- if(path==='api/properties')return {ok:true,json:async()=>({properties:props,etalonProperties:{...props},etalonLoaded:true,persisted:true,lastFileName:'Свойства.json',savedAt:'2026-10-24T10:20:30+03:00',directory:'C:\\Users\\hidden\\',etalonLoaded:true,etalonFileName:'Эталон, 20.10.2026.xlsx',etalonSavedAt:'2026-10-24T09:10:11+03:00'})};
+ if(path==='api/properties')return {ok:true,json:async()=>({properties:props,etalonProperties:{...props},etalonLoaded:true,persisted:true,lastFileName:'Свойства.json',savedAt:'2026-10-24T10:20:30+03:00',directory:'C:\\Users\\hidden\\',etalonLoaded:true,etalonFileName:'Шаблон, 20.10.2026.xlsx',etalonSavedAt:'2026-10-24T09:10:11+03:00'})};
  if(path==='api/etalon/compare'){
   if(deferred)await deferred;
-  return {ok:!fail,json:async()=>fail?{error:'Нет эталона'}:{rows:comparison}};
+  return {ok:!fail,json:async()=>fail?{error:'Нет шаблона'}:{rows:comparison}};
  }
  if(path==='api/column-widths')return {ok:true,json:async()=>({widths:{}})};
  return {ok:true,json:async()=>({report:{fileName:'1C.xlsx',items,params:{},warehouses:[],suppliers:[],groups:[],periods:[]}})};
@@ -76,6 +76,6 @@ const rows=()=>[...d.querySelectorAll('#tableBody tr[data-row]')].map(tr=>Number
  let resolve;deferred=new Promise(r=>resolve=r);compare.click();await tick();
  d.querySelector('.tab-btn[data-tab="suppliers"]').click();resolve();await tick();deferred=null;
  assert.equal(compare.getAttribute('aria-pressed'),'false','Tab navigation cancels a pending comparison too');
- fail=true;compare.click();await tick();assert.match(d.getElementById('toast').textContent,/Нет эталона/);assert.equal(compare.disabled,false);assert.deepEqual(rows(),[10]);
+ fail=true;compare.click();await tick();assert.match(d.getElementById('toast').textContent,/Нет шаблона/);assert.equal(compare.disabled,false);assert.deepEqual(rows(),[10]);
  console.log('Reference comparison, tab exit/cancellation, layout, and compact save statuses passed');w.close();
 })().catch(e=>{console.error(e);w.close();process.exitCode=1;});

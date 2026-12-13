@@ -87,7 +87,7 @@ func (s *AppServer) handleSaveEtalon(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.report == nil || len(s.report.Items) == 0 {
-		writeError(w, 400, "Сначала загрузите ведомость 1С для сохранения текущего эталона")
+		writeError(w, 400, "Сначала загрузите ведомость 1С для сохранения текущего шаблона")
 		return
 	}
 	if err = s.persistPropertiesLocked(dir); err != nil {
@@ -115,21 +115,21 @@ func (s *AppServer) handleSaveEtalon(w http.ResponseWriter, r *http.Request) {
 	}
 	name := etalonFileName(catalog.SavedAt)
 	if err = writeVerifiedProperties(filepath.Join(dir, name), raw); err != nil {
-		writeError(w, 500, "Эталон не сохранён: "+err.Error())
+		writeError(w, 500, "Шаблон не сохранён: "+err.Error())
 		return
 	}
-	// Батч-70: копия файла эталона — в папку из «Указать путь сохранения».
+	// Батч-70: копия файла шаблона — в папку из «Указать путь сохранения».
 	if custom := s.etalonDirSetting(); custom != "" {
 		if err = os.MkdirAll(custom, 0o700); err == nil {
 			err = writeVerifiedProperties(filepath.Join(custom, name), raw)
 		}
 		if err != nil {
-			writeError(w, 500, "Эталон не сохранён в указанную папку: "+err.Error())
+			writeError(w, 500, "Шаблон не сохранён в указанную папку: "+err.Error())
 			return
 		}
 	}
 	if err = s.commitEtalonLocked(dir, catalog); err != nil {
-		writeError(w, 500, "Эталон не активирован: "+err.Error())
+		writeError(w, 500, "Шаблон не активирован: "+err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"fileName": name, "directory": dir, "savedInProgram": true, "savedAt": s.etalonStoredAt, "state": s.buildStateEnvelopeLocked(), "etalonProperties": etalonProperties(s.etalon), "etalonLoaded": len(s.etalon) > 0})
@@ -176,13 +176,13 @@ func (s *AppServer) handleImportEtalon(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 65<<20)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		writeError(w, 400, "Не удалось принять эталон: допустимый размер файла — до 64 МБ")
+		writeError(w, 400, "Не удалось принять шаблон: допустимый размер файла — до 64 МБ")
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
 	f, header, err := r.FormFile("file")
 	if err != nil {
-		writeError(w, 400, "выберите файл эталона")
+		writeError(w, 400, "выберите файл шаблона")
 		return
 	}
 	defer f.Close()
@@ -192,7 +192,7 @@ func (s *AppServer) handleImportEtalon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(raw) > 64<<20 {
-		writeError(w, 413, "Эталон превышает допустимый размер файла 64 МБ")
+		writeError(w, 413, "Шаблон превышает допустимый размер файла 64 МБ")
 		return
 	}
 	var catalog model.NomenclatureCatalog
@@ -211,13 +211,13 @@ func (s *AppServer) handleImportEtalon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(catalog.Nomenclature) == 0 {
-		writeError(w, 400, "В эталоне нет номенклатуры с рейтингом")
+		writeError(w, 400, "В шаблоне нет номенклатуры с рейтингом")
 		return
 	}
 	// Legacy five-column files contain no frozen rating: don't silently turn all ratings into zero.
 	if !strings.HasSuffix(strings.ToLower(header.Filename), ".json") {
 		if legacy, err := xlsx.IsLegacyPropertiesXLSX(raw); err != nil || legacy {
-			writeError(w, 400, "Для эталона нужны шесть столбцов, включая Рейтинг и Остаток. Старый файл можно загрузить как свойства.")
+			writeError(w, 400, "Для шаблона нужны шесть столбцов, включая Рейтинг и Остаток. Старый файл можно загрузить как свойства.")
 			return
 		}
 	}
@@ -236,7 +236,7 @@ func (s *AppServer) handleImportEtalon(w http.ResponseWriter, r *http.Request) {
 		catalog.FileName = header.Filename
 	}
 	if err = s.commitEtalonLocked(dir, catalog); err != nil {
-		writeError(w, 500, fmt.Sprintf("Не удалось записать эталон: %v", err))
+		writeError(w, 500, fmt.Sprintf("Не удалось записать шаблон: %v", err))
 		return
 	}
 	for key, v := range catalog.Nomenclature {
@@ -277,7 +277,7 @@ func (s *AppServer) handleExportEtalon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(records) == 0 {
-		writeError(w, 404, "Сначала сохраните или загрузите эталон")
+		writeError(w, 404, "Сначала сохраните или загрузите шаблон")
 		return
 	}
 	raw, err := xlsx.GenerateNomenclatureXLSX(records)
@@ -286,12 +286,12 @@ func (s *AppServer) handleExportEtalon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		s.saveExport(w, "Эталон", name, raw)
+		s.saveExport(w, "Шаблон", name, raw)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="Etalon.xlsx"; filename*=UTF-8''`+url.PathEscape(name))
+	w.Header().Set("Content-Disposition", `attachment; filename="Template.xlsx"; filename*=UTF-8''`+url.PathEscape(name))
 	_, _ = w.Write(raw)
 }
 
@@ -301,7 +301,7 @@ func etalonFileName(savedAt string) string {
 	if err != nil {
 		date = time.Now()
 	}
-	return "Эталон, " + date.Format("02.01.2006") + ".xlsx"
+	return "Шаблон, " + date.Format("02.01.2006") + ".xlsx"
 }
 
 // Reference marks are distinct from mutable working properties.
@@ -331,7 +331,7 @@ func (s *AppServer) handleBackupEtalon(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(s.etalon) == 0 {
 		s.mu.Unlock()
-		writeError(w, 400, "Сначала загрузите эталон")
+		writeError(w, 400, "Сначала загрузите шаблон")
 		return
 	}
 	catalog := model.NomenclatureCatalog{FileName: s.etalonSource, Version: 2, SavedAt: s.etalonSavedAt, StoredAt: s.etalonStoredAt, Properties: etalonProperties(s.etalon), Nomenclature: s.etalon}
@@ -343,11 +343,11 @@ func (s *AppServer) handleBackupEtalon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		s.saveExport(w, "Эталон", name, raw)
+		s.saveExport(w, "Шаблон", name, raw)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Disposition", `attachment; filename="Etalon-backup.json"; filename*=UTF-8''`+url.PathEscape(name))
+	w.Header().Set("Content-Disposition", `attachment; filename="Template-backup.json"; filename*=UTF-8''`+url.PathEscape(name))
 	_, _ = w.Write(raw)
 }

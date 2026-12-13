@@ -14,7 +14,7 @@ import (
 // Батч-70: пользовательские настройки путей сохранения и почты.
 // Хранятся отдельным JSON в каталоге конфигурации программы
 // (в тестах — внутри SetSaveDir), отдельно от свойств номенклатуры:
-// смена папки ведомостей не должна переносить свойства и эталон.
+// смена папки ведомостей не должна переносить свойства и шаблон.
 
 type mailSettings struct {
 	Host     string `json:"host"`
@@ -147,7 +147,7 @@ func (s *AppServer) handleSavePaths(w http.ResponseWriter, r *http.Request) {
 		etalon := s.etalonDirSetting()
 		if etalon == "" {
 			s.mu.RLock()
-			dir, err := s.outputDirLocked("Эталон")
+			dir, err := s.outputDirLocked("Шаблон")
 			s.mu.RUnlock()
 			if err == nil {
 				etalon = dir
@@ -241,7 +241,7 @@ func (s *AppServer) handleMailSettings(w http.ResponseWriter, r *http.Request) {
 // handleSaveAllSettings (батч-84): кнопка «Сохранить настройки» — одним
 // нажатием фиксирует на диске ВСЁ, что настраивается вручную:
 // параметры «Конфигурации», почта (включая адреса копий), папки сохранения
-// (ведомость, эталон, журнал), данные журнала заявок.
+// (ведомость, шаблон, журнал), данные журнала заявок.
 func (s *AppServer) handleSaveAllSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, 405, "требуется POST")

@@ -41,16 +41,16 @@ function manualWidths(table,widths){
  assert.deepEqual(cw.body.widths.orderPreviewTable,[90,300,60],'Б77: предпросмотр в сохранении');
  assert.ok(calls.some(c=>c.path==='api/settings/save-all'),'Б84: «Сохранить настройки» фиксирует и почту/параметры на сервере');
  assert.match(d.getElementById('toast').textContent,/Настройки сохранены/,'Б84: кнопка теперь «Сохранить настройки» — всё одним нажатием');
- // Б77: кнопка «Выход» открывает вопрос «Сохранить эталон?».
+ // Б77: кнопка «Выход» открывает вопрос «Сохранить шаблон?».
  assert.ok(d.getElementById('btnAppExit'),'Б77: кнопка «Выход» на месте');
  d.getElementById('btnAppExit').click();await tick();
  assert.ok(!d.getElementById('closeConfirmModal').classList.contains('hidden'),'Б77: диалог выхода открыт');
- assert.equal(d.getElementById('closeConfirmTitle').textContent,'Сохранить эталон?');
- // «Не сохранять» = только эталон: ведомость всё равно сохраняется, затем shutdown.
+ assert.equal(d.getElementById('closeConfirmTitle').textContent,'Сохранить шаблон?');
+ // «Не сохранять» = только шаблон: ведомость всё равно сохраняется, затем shutdown.
  calls.length=0;
  d.getElementById('btnCloseSaveNo').click();await tick();await tick();
  const save=calls.find(c=>c.path==='api/db/save');
- assert.ok(save,'Б77: ведомость сохранена при выходе без эталона');
+ assert.ok(save,'Б77: ведомость сохранена при выходе без шаблона');
  assert.equal(save.body.reason,'close');
  assert.ok(calls.some(c=>c.path==='api/shutdown'),'Б77: программа завершена после сохранения');
  // Серверный контракт автосохранения конфигурации.

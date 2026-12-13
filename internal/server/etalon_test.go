@@ -263,7 +263,7 @@ func TestEtalonManualOnlySnapshotAndLiveWorkbookRatings(t *testing.T) {
 		SavedInProgram bool   `json:"savedInProgram"`
 	}
 	_ = json.Unmarshal(save.Body.Bytes(), &ack)
-	want := "Эталон, " + time.Now().Format("02.01.2006") + ".xlsx"
+	want := "Шаблон, " + time.Now().Format("02.01.2006") + ".xlsx"
 	if !ack.SavedInProgram {
 		t.Fatal("server did not confirm saving in the program")
 	}
@@ -382,7 +382,7 @@ func TestEtalonStoredDatePreservedOnExport(t *testing.T) {
 		FileName string `json:"etalonFileName"`
 	}
 	_ = json.Unmarshal(info.Body.Bytes(), &result)
-	if result.FileName != "Эталон, 20.10.2026.xlsx" {
+	if result.FileName != "Шаблон, 20.10.2026.xlsx" {
 		t.Fatal("snapshot date lost", result.FileName)
 	}
 	exported := etalonRequest(t, restarted, http.MethodGet, "/api/etalon/export", nil)
@@ -436,7 +436,7 @@ func TestSaveStatusesSurviveRestart(t *testing.T) {
 		EtalonSavedAt  string `json:"etalonSavedAt"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &status)
-	if status.EtalonFileName != "Эталон, 20.10.2026.xlsx" || status.EtalonSavedAt != imported.SavedAt {
+	if status.EtalonFileName != "Шаблон, 20.10.2026.xlsx" || status.EtalonSavedAt != imported.SavedAt {
 		t.Fatal("reference source date and in-program save time were not retained", status)
 	}
 	if status.LastFileName != "properties.json" || status.SavedAt == "" {

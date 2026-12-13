@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Заказ — Вариант 7.62 • Управление закупками • Рейтинг • SBA</title>
+  <title>Заказ — Вариант 7.63 • Управление закупками • Рейтинг • SBA</title>
   <link rel="icon" type="image/png" href="app-icon.png?v=8" />
   <link rel="stylesheet" href="styles.css?v=4.34" />
 </head>
@@ -32,7 +32,7 @@
         <div class="brand-title-row">
           <h1>Заказ</h1>
           <span class="brand-date" id="brandCurrentDate" title="Текущая дата"></span>
-          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.62</span>
+          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.63</span>
           <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span></span>
         </div>
       </div>
@@ -42,30 +42,44 @@
         <input type="file" id="orderImportInput" accept=".xlsx" class="hidden" />
         <input type="file" id="savedDbFileInput" accept=".xlsx" class="hidden" />
         <input type="file" id="stockBaseFileInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hidden" />
+        <input type="file" id="etalonFileInput" accept=".xlsx,.json" class="hidden" />
         <form id="staryoExportForm" method="POST" action="api/export/staryo" class="hidden">
           <input type="hidden" name="rows" id="staryoExportRows" value="" />
         </form>
-        <button class="btn btn-beige" id="btnUpload" title="Открыть новый файл Ведомости (.xlsx). Если эталон за сегодня не загружен, программа предложит загрузить его">
-          Загрузить новую ведомость
-        </button>
-        <button class="btn btn-beige" id="btnLoadSavedDb" type="button" title="Загрузить ранее сохранённую ведомость со всем её текущим состоянием">
-          Загрузить сохраненную ведомость
-        </button>
-        <button type="button" class="btn btn-beige stock-base-upload" id="btnUploadStockBase" title="Загрузить XLSX-базу товаров поставщика ТД Комплект">Загрузить базу</button>
-        <button class="btn btn-beige" id="btnClearDatabase" type="button" title="Очистить загруженную ведомость ведомости">
+        <button class="btn btn-beige" id="btnLoadMenu" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="loadMenu">Загрузить ▾</button>
+        <div id="loadMenu" class="header-dropdown hidden" role="menu" aria-labelledby="btnLoadMenu">
+          <button class="btn btn-beige" id="btnUpload" type="button" role="menuitem" title="Открыть новый файл ведомости (.xlsx)">Загрузить новую ведомость</button>
+          <button class="btn btn-beige" id="btnLoadSavedDb" type="button" role="menuitem" title="Загрузить ранее сохранённую ведомость со всем её текущим состоянием">Загрузить сохранённую ведомость</button>
+          <button type="button" class="btn btn-beige" id="btnImportOrder" role="menuitem" title="Загрузить сохранённый файл заказа и перезаписать значения в столбце «Заказ» текущей ведомости">Загрузить заказ</button>
+          <button type="button" class="btn btn-beige" id="btnLoadEtalon" role="menuitem">Загрузить шаблон</button>
+          <button type="button" class="btn btn-beige stock-base-upload" id="btnUploadStockBase" role="menuitem" title="Загрузить XLSX-базу товаров поставщика ТД Комплект">Загрузить базу</button>
+        </div>
+        <button class="btn btn-beige" id="btnClearDatabase" type="button" title="Очистить загруженную ведомость">
           Очистить ведомость
         </button>
         <button class="btn btn-secondary hidden" id="btnSaveInPlace" title="Записать столбец 8 прямо в исходный файл на диске">
           Сохранить в файл
         </button>
-        <button class="btn btn-ghost property-filter-active" id="btnSales12" type="button" aria-pressed="true">Продажи 12 мес.</button>
         <button class="btn btn-ghost property-filter-active" id="btnRelevant" type="button" aria-pressed="true">Актуально</button>
-        <button type="button" class="btn btn-beige" id="btnLoadJournal">Загрузить журнал</button>
-        <button type="button" class="btn btn-beige" id="btnImportOrder" title="Загрузить сохранённый файл заказа и перезаписать значения в столбце «Заказ» текущей ведомости">Загрузить заказ</button>
         <button type="button" class="btn btn-beige" id="btnHighlightOrder">Подсветить заказ<span class="zero-toggle" id="btnHighlightZero" role="button" aria-pressed="false" title="Дополнительно подсвечивать остатки 0 (независимо от заказа и фильтров)">0</span></button>
         <button type="button" class="btn btn-beige" id="btnOrderHint" aria-pressed="false" title="Показывать рекомендованный заказ при наведении курсора на подсвеченную ячейку">Подсказка</button>
-        <button type="button" class="btn btn-beige" id="btnAppExit" title="Завершить работу: спросит про эталон, ведомость сохранится автоматически">Выход</button>
-        <button class="btn btn-ghost" id="btnToggleAdvanced" aria-expanded="false" aria-controls="paramsPanel">Параметры ▸</button>
+        <button type="button" class="btn btn-beige" id="btnAppExit" title="Завершить работу: при выходе можно сохранить шаблон; ведомость сохранится автоматически">Выход</button>
+        <button class="btn btn-ghost" id="btnToggleAdvanced" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="parametersMenu">Параметры ▾</button>
+        <div id="parametersMenu" class="header-dropdown header-dropdown-settings hidden" role="menu" aria-labelledby="btnToggleAdvanced">
+          <button type="button" class="btn btn-beige" id="btnSaveFields" role="menuitem" title="Сохранить ширины таблиц, почту, параметры конфигурации и пути">Сохранить настройки</button>
+          <button class="btn btn-ghost property-filter-active" id="btnSales12" type="button" role="menuitemcheckbox" aria-pressed="true">12 месяцев</button>
+          <button type="button" class="btn btn-beige" id="btnSaveEtalon" role="menuitem" title="Сохранить в программе текущие рейтинг и остаток">Сохранить шаблон Номенклатуры</button>
+          <button type="button" class="btn btn-beige" id="btnExportEtalon" role="menuitem">Выгрузить шаблон номенклатуры</button>
+          <button type="button" class="btn btn-beige" id="btnCompareEtalon" role="menuitem" aria-pressed="false">Сравнить с шаблоном</button>
+          <button type="button" class="btn btn-beige" id="btnDuplicates" role="menuitem" title="Найти совпадения и противоречия по штрихкоду, артикулу и названию">Задвоенный товар</button>
+          <button type="button" class="btn btn-beige" id="btnStaleProducts" role="menuitem" title="Товары с остатком, которые давно не продавались">Неактуальный товар</button>
+          <button type="button" class="btn btn-beige" id="btnSavePaths" role="menuitem" title="Папки сохранения шаблона и текущей ведомости">Указать путь сохранения</button>
+          <button class="btn btn-beige" id="btnExportRadar" type="button" role="menuitem" title="Выгрузить отобранные позиции радара неликвидов в Excel">Выгрузить неликвиды</button>
+          <button type="button" class="btn btn-beige" id="btnOverstockTab" role="menuitem" title="Открыть вкладку Неликвиды">Неликвиды <span class="tab-counter" id="cntTabOverstock">0</span></button>
+          <button type="button" class="btn btn-beige" id="btnMailSettings" role="menuitem" title="Параметры вашей почты для отправки заказов поставщикам">Настройка почты</button>
+          <button type="button" class="btn btn-beige" id="btnUpdateApp" role="menuitem" title="Обновить программу по присланному файлу новой версии">Обновление</button>
+          <button type="button" class="btn btn-beige" id="btnConfigurePanel" role="menuitem" aria-expanded="false" aria-controls="paramsPanel" title="Показать или скрыть режим планирования">Конфигурация</button>
+        </div>
       </div>
     </header>
 
@@ -73,27 +87,7 @@
       <div id="comparisonHint" class="comparison-hint hidden" role="status"></div>
       <!-- Панель параметров сезонного алгоритма Вариант 7 -->
       <section class="params-panel hidden" id="paramsPanel">
-        <div id="staryoActions" class="nomenclature-actions">
-          <span class="field-hint hidden" id="propertiesStorageHint">Свойства ещё не сохранены</span>
-          <div class="presets-bar" id="etalonActions">
-            <button type="button" class="btn btn-beige" id="btnSaveEtalon" title="Сохранить в программе: зафиксировать текущие рейтинг и остаток без скачивания файла">Сохранить эталон Номенклатуры</button>
-            <button type="button" class="btn btn-beige" id="btnExportEtalon">Выгрузить эталон Номенклатуры (Excel)</button>
-            <button type="button" class="btn btn-beige" id="btnCompareEtalon" aria-pressed="false">Сравнить с эталоном</button>
-            <button type="button" class="btn btn-beige" id="btnSaveFields" title="Сохранить всё, что настраивается вручную: ширины полей всех таблиц, почту и адреса копий, параметры «Конфигурации» (запас, горизонт и пр.), папки сохранения">Сохранить настройки</button>
-            <button type="button" class="btn btn-beige" id="btnUpdateApp" title="Обновить программу по присланному файлу новой версии (EXE): программа сохранится, закроется, обновится и запустится снова">Обновление</button>
-            <button type="button" class="btn btn-beige" id="btnConfigurePanel" aria-expanded="false" aria-controls="paramsPanel" title="Показать или скрыть режим планирования">Конфигурация</button>
-            <button type="button" class="btn btn-beige" id="btnDuplicates" title="Найти задвоенный товар на одном складе: совпадения и противоречия по штрихкоду, артикулу и названиям (товар с продажами за 36 месяцев)">Задвоенный товар</button>
-            <button type="button" class="btn btn-beige" id="btnStaleProducts" title="Товар с остатком, который давно не продавался (новый товар и товар с выросшим остатком не показываются)">Неактуальный товар</button>
-            <button type="button" class="btn btn-beige" id="btnSavePaths" title="Папки, куда сохраняются эталон и текущая ведомость">Указать путь сохранения</button>
-            <button type="button" class="btn btn-beige" id="btnMailSettings" title="Параметры вашей почты для отправки заказов поставщикам">Настройка почты</button>
-            <button type="button" class="btn btn-beige" id="btnOverstockTab" title="Открыть вкладку Неликвиды">Неликвиды <span class="tab-counter" id="cntTabOverstock">0</span></button>
-          </div>
-          <input type="file" id="etalonFileInput" accept=".xlsx,.json" hidden>
-          <input type="file" id="journalFileInput" accept=".json" hidden>
-        </div>
-        <div class="presets-bar">
-          <button class="btn btn-beige" id="btnExportRadar" type="button" title="Выгрузить отобранные позиции радара неликвидов в Excel">Выгрузить неликвиды в Excel</button>
-        </div>
+        <span class="field-hint hidden" id="propertiesStorageHint">Свойства ещё не сохранены</span>
         <div class="params-body hidden" id="paramsBody">
           <div class="params-header" style="grid-column:1/-1">
             <div class="presets-bar">
@@ -254,9 +248,6 @@
               </th>
               <th data-sort="unit" data-col="unit" class="unit-col">
                 <div class="th-excel-wrap"><span class="th-excel-title">Ед.</span><button type="button" class="th-filter-btn" data-filter-col="unit" aria-label="Фильтр: Ед."></button></div>
-              </th>
-              <th data-sort="journal" data-col="journal" class="journal-col" title="Журнал заявок: кружочек с птичкой — заказ прибыл на склад, цифра — сколько раз заказывали, но не пришло">
-                <div class="th-excel-wrap"><span class="th-excel-title">Журнал</span><button type="button" class="th-filter-btn" data-filter-col="journal" aria-label="Фильтр: Журнал"></button></div>
               </th>
               <th data-sort="salesSegment" data-col="salesSegment" class="seg-col" title="Рейтинг: 5-Высокий, 4-Выше среднего, 3-Средний, 2-Ниже среднего, 1-Низкий, 0-Нет продаж (продажи отсутствуют за окно рейтинга (Конфигурация))">
                 <div class="th-excel-wrap"><span class="th-excel-title">Рейтинг</span><button type="button" class="th-filter-btn" data-filter-col="salesSegment" aria-label="Фильтр: Рейтинг"></button></div>
@@ -686,33 +677,6 @@
     </div>
   </div>
 
-
-  <!-- Выбор при загрузке: ведомость, эталон или отмена -->
-  <div id="uploadChoiceModal" class="v4-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="uploadChoiceTitle">
-    <div class="v4-modal-card">
-      <div class="v4-modal-head">
-        <div>
-          <h3 id="uploadChoiceTitle">Загрузить новую ведомость</h3>
-          <div class="v4-modal-sub">Выберите, что загрузить: новую ведомость или эталон</div>
-        </div>
-        <button type="button" class="btn btn-ghost icon-only" id="btnCloseUploadChoice" aria-label="Закрыть окно">✕</button>
-      </div>
-      <div class="v4-modal-toolbar">
-        <button type="button" class="btn btn-beige" id="btnPickWorkbookFile">Загрузить ведомость</button>
-        <button type="button" class="btn btn-beige" id="btnPickEtalonFile">Загрузить эталон</button>
-        <button type="button" class="btn btn-ghost" id="btnCancelUploadChoice">Отмена</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Модальное окно подтверждения при закрытии программы -->
-  <div id="adminNoticeModal" class="v4-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="adminNoticeTitle">
-    <div class="v4-modal-card v4-modal-confirm">
-      <div class="v4-modal-head"><h3 id="adminNoticeTitle">Только для Администратора</h3></div>
-      <div class="v4-modal-actions"><button type="button" class="btn btn-beige" id="btnAdminNoticeOk">ОК</button></div>
-    </div>
-  </div>
-
   <div id="clearConfirmModal" class="v4-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clearConfirmTitle">
     <div class="v4-modal-card v4-modal-confirm">
       <div class="v4-modal-head"><h3 id="clearConfirmTitle">Сохранить данные перед очисткой ведомости?</h3></div>
@@ -728,12 +692,12 @@
   <div id="closeConfirmModal" class="v4-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="closeConfirmTitle">
     <div class="v4-modal-card v4-modal-confirm">
       <div class="v4-modal-head">
-        <h3 id="closeConfirmTitle">Сохранить эталон?</h3>
+        <h3 id="closeConfirmTitle">Сохранить шаблон?</h3>
         <button type="button" class="btn btn-ghost icon-only" id="btnCloseSaveCancel" aria-label="Отмена">✕</button>
       </div>
       <p class="v4-modal-sub" id="closeConfirmSub">При сохранении будут записаны все текущие заказы, фильтры, отметки и настройки.</p>
       <div class="v4-modal-actions">
-        <button type="button" class="btn btn-modal-yes" id="btnCloseSaveYes">Сохранить эталон</button>
+        <button type="button" class="btn btn-modal-yes" id="btnCloseSaveYes">Сохранить шаблон</button>
         <button type="button" class="btn btn-modal-no" id="btnCloseSaveNo">Не сохранять</button>
       </div>
     </div>
@@ -766,21 +730,17 @@
       <div class="v4-modal-head">
         <div>
           <h3 id="savePathsTitle">Пути сохранения</h3>
-          <div class="v4-modal-sub">Отдельные папки для эталона и для текущей ведомости. Автосохранение ведомости идёт в папку ведомостей; «Загрузить сохраненную ведомость» берёт файлы оттуда. Пустое поле — стандартная папка.</div>
+          <div class="v4-modal-sub">Отдельные папки для шаблона и для текущей ведомости. Автосохранение ведомости идёт в папку ведомостей; «Загрузить сохраненную ведомость» берёт файлы оттуда. Пустое поле — стандартная папка.</div>
         </div>
         <button type="button" class="btn btn-ghost icon-only" id="btnCloseSavePaths" aria-label="Закрыть окно">✕</button>
       </div>
-      <label class="mail-field">Папка сохранения эталона
-        <span class="path-row"><input type="text" id="savePathEtalon" autocomplete="off" placeholder="Например: D:\\Закупки\\Эталоны" /><button type="button" class="btn btn-beige btn-sm" id="btnPickEtalonDir">Выбрать…</button></span>
+      <label class="mail-field">Папка сохранения шаблона
+        <span class="path-row"><input type="text" id="savePathEtalon" autocomplete="off" placeholder="Например: D:\\Закупки\\Шаблоны" /><button type="button" class="btn btn-beige btn-sm" id="btnPickEtalonDir">Выбрать…</button></span>
         <span class="field-hint" id="savePathEtalonHint"></span>
       </label>
       <label class="mail-field">Папка сохранения текущей ведомости
         <span class="path-row"><input type="text" id="savePathWorkbook" autocomplete="off" placeholder="Например: D:\\Закупки\\Ведомости" /><button type="button" class="btn btn-beige btn-sm" id="btnPickWorkbookDir">Выбрать…</button></span>
         <span class="field-hint" id="savePathWorkbookHint"></span>
-      </label>
-      <label class="mail-field">Папка сохранения журнала заявок
-        <span class="path-row"><input type="text" id="savePathJournal" autocomplete="off" placeholder="Например: D:\\Закупки\\Журнал" /><button type="button" class="btn btn-beige btn-sm" id="btnPickJournalDir">Выбрать…</button></span>
-        <span class="field-hint" id="savePathJournalHint"></span>
       </label>
       <div class="v4-modal-actions">
         <button type="button" class="btn btn-modal-yes" id="btnSavePathsOk">Сохранить пути</button>

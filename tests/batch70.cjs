@@ -9,7 +9,7 @@ w.fetch=async(path,options={})=>{
  const body=options.body?JSON.parse(options.body):null;
  calls.push({path,body});
  if(path==='api/properties')return {ok:true,json:async()=>({properties:{},etalonLoaded:false})};
- if(path==='api/settings/paths'&&!options.method)return {ok:true,json:async()=>({workbookDir:'D:\\Ведомости',etalonDir:'D:\\Эталоны',workbookCustom:true,etalonCustom:false})};
+ if(path==='api/settings/paths'&&!options.method)return {ok:true,json:async()=>({workbookDir:'D:\\Ведомости',etalonDir:'D:\\Шаблоны',journalDir:'D:\\Журнал',workbookCustom:true,etalonCustom:false,journalCustom:true})};
  if(path==='api/settings/paths')return {ok:true,json:async()=>({saved:true})};
  if(path==='api/settings/mail'&&!options.method)return {ok:true,json:async()=>({host:'smtp.example.ru',port:465,username:'u@example.ru',from:'',useTLS:true,hasPassword:true,configured:true})};
  if(path==='api/settings/mail')return {ok:true,json:async()=>({saved:true})};
@@ -21,21 +21,24 @@ w.eval(fs.readFileSync('internal/server/web/app.js','utf8'));
 const tick=()=>new Promise(r=>setTimeout(r,60));
 (async()=>{try{
  await tick();
- // Кнопки рядом с «Конфигурация».
+ // Настройки собраны в вертикальном меню в фиксированном порядке.
  const cfg=d.getElementById('btnConfigurePanel');
- assert.equal(cfg.nextElementSibling.id,'btnDuplicates','Б90: «Задвоенный товар» рядом с «Конфигурация»');
- assert.equal(cfg.nextElementSibling.nextElementSibling.id,'btnStaleProducts','Б90: «Неактуальный товар» рядом с «Конфигурация»');
- assert.equal(d.getElementById('btnSavePaths').previousElementSibling.id,'btnStaleProducts','Б70: «Указать путь сохранения» и «Настройка почты» на месте');
+ assert.equal(cfg.parentElement.id,'parametersMenu');
+ assert.equal(d.getElementById('btnUpdateApp').nextElementSibling,cfg,'Конфигурация завершает меню параметров');
+ assert.equal(d.getElementById('btnCompareEtalon').nextElementSibling.id,'btnDuplicates','Сравнение предшествует проверкам товара');
+ assert.equal(d.getElementById('btnDuplicates').nextElementSibling.id,'btnStaleProducts','Проверки товара идут рядом');
+ assert.equal(d.getElementById('btnSavePaths').previousElementSibling.id,'btnStaleProducts','Пути сохранения следуют после проверок');
  // Пути сохранения: подставляются действующие, сохраняются обе папки.
  d.getElementById('btnSavePaths').click();await tick();
  assert.ok(!d.getElementById('savePathsModal').classList.contains('hidden'));
  assert.equal(d.getElementById('savePathWorkbook').value,'D:\\Ведомости','Б70: своя папка ведомостей подставлена');
- assert.equal(d.getElementById('savePathEtalon').value,'','Б70: стандартная папка эталона — пустое поле');
- assert.match(d.getElementById('savePathEtalonHint').textContent,/Эталоны/);
- d.getElementById('savePathEtalon').value='D:\\Эталоны2';
+ assert.equal(d.getElementById('savePathEtalon').value,'','Б70: стандартная папка шаблона — пустое поле');
+ assert.match(d.getElementById('savePathEtalonHint').textContent,/Шаблоны/);
+ d.getElementById('savePathEtalon').value='D:\\Шаблоны2';
  d.getElementById('btnSavePathsOk').click();await tick();
  const pathsPost=calls.find(c=>c.path==='api/settings/paths'&&c.body);
- assert.deepEqual(pathsPost.body,{etalonDir:'D:\\Эталоны2',workbookDir:'D:\\Ведомости'},'Б70: обе папки ушли на сервер');
+ assert.deepEqual(pathsPost.body,{etalonDir:'D:\\Шаблоны2',workbookDir:'D:\\Ведомости',journalDir:'D:\\Журнал'},'Visible paths change while the hidden journal path is preserved');
+ assert.equal(d.getElementById('savePathJournal'),null,'Journal path is not exposed in the UI');
  assert.ok(d.getElementById('savePathsModal').classList.contains('hidden'));
  // Настройка почты: поля заполнены, пароль не подставляется.
  d.getElementById('btnMailSettings').click();await tick();
@@ -63,9 +66,9 @@ const tick=()=>new Promise(r=>setTimeout(r,60));
  assert.equal(sendPost.body.to,'b@sup.ru');assert.equal(sendPost.body.supplier,'Поставщик');assert.equal(sendPost.body.warehouse,'Мир');
  assert.ok(d.getElementById('mailSendModal').classList.contains('hidden'));
  assert.match(d.getElementById('toast').textContent,/отправлен по почте/);
- // Выход: вопрос про эталон, эталон — только вручную.
- assert.equal(d.getElementById('closeConfirmTitle').textContent,'Сохранить эталон?');
- assert.equal(d.getElementById('btnCloseSaveYes').textContent,'Сохранить эталон');
+ // Выход: вопрос про шаблон, шаблон — только вручную.
+ assert.equal(d.getElementById('closeConfirmTitle').textContent,'Сохранить шаблон?');
+ assert.equal(d.getElementById('btnCloseSaveYes').textContent,'Сохранить шаблон');
  assert.equal(d.getElementById('btnCloseSaveNo').textContent,'Не сохранять');
  console.log('BATCH-70 UI: paths/mail settings, «Почта» column + send, exit etalon prompt: OK');
 }catch(e){console.error(e);process.exitCode=1;}finally{w.close();}})();

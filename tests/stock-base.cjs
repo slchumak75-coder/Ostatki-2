@@ -70,7 +70,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     const uploadButton=d.getElementById('btnUploadStockBase');
     assert.equal(baseButton.textContent,'База');
     assert.equal(baseButton.previousElementSibling,otherButton,'«База» sits immediately to the right of «Другой склад»');
-    assert.equal(uploadButton.parentElement,d.querySelector('.topbar-actions'),'the base-upload control is on the upper toolbar');
+    assert.equal(uploadButton.parentElement,d.getElementById('loadMenu'),'the base-upload control lives in the Load dropdown');
     assert.equal(uploadButton.textContent,'База загружена','the toolbar clearly shows an already loaded base');
     assert.match(uploadButton.title,/previous-base\.xlsx/,'the loaded base filename is available in the button tooltip');
     assert.equal(d.getElementById('stockBaseFileInput').accept.includes('.xlsx'),true);

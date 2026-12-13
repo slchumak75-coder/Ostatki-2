@@ -1530,15 +1530,6 @@ body.col-resize-active * {
   font-size: 11.5px;
 }
 
-.data-table th.journal-col,
-.data-table td.journal-cell {
-  width: 1%;
-  white-space: nowrap;
-  text-align: center;
-  padding-left: 6px !important;
-  padding-right: 6px !important;
-}
-
 .data-table th.seg-col,
 .data-table td.seg-cell {
   width: 1%;
@@ -3275,3 +3266,45 @@ input[type="number"]:focus-visible { outline: none; box-shadow: none; }
 .scan-table thead th.is-col-filtered { background: var(--primary-soft) !important; color: var(--primary) !important; }
 .scan-table thead th.is-col-filtered .th-filter-btn { background: var(--primary); border-color: var(--primary); color: #fff; }
 .scan-table thead th.is-col-open .th-filter-btn { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+
+/* Верхние действия раскрываются компактными вертикальными меню. */
+.topbar-actions { position: relative; }
+.header-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 248px;
+  max-width: calc(100vw - 24px);
+  max-height: min(72vh, 620px);
+  overflow: auto;
+  padding: 7px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.18);
+  scrollbar-gutter: stable;
+}
+#loadMenu { left: 0; width: min(300px, calc(100vw - 24px)); }
+#parametersMenu { right: 0; width: min(340px, calc(100vw - 24px)); }
+.topbar-actions .header-dropdown > .btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 31px;
+  height: auto;
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.25;
+  padding: 6px 10px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.topbar-actions .header-dropdown > .btn:hover { border-color: var(--primary); }
+.topbar-actions .header-dropdown > .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.header-dropdown .tab-counter { margin-left: auto; }

@@ -28,8 +28,9 @@ w.eval(fs.readFileSync('internal/server/web/app.js','utf8'));
 const tick=(ms=60)=>new Promise(r=>setTimeout(r,ms));
 (async()=>{try{
  await tick();
- // Кнопка «Обновление» — на той же плашке, сразу после «Сохранить поля».
- assert.equal(d.getElementById('btnSaveFields').nextElementSibling.id,'btnUpdateApp','Б83: «Обновление» рядом с «Сохранить поля»');
+ // Обновление и конфигурация расположены в конце вертикального меню параметров.
+ assert.equal(d.getElementById('btnUpdateApp').nextElementSibling.id,'btnConfigurePanel','Б83: «Конфигурация» следует за обновлением');
+ assert.equal(d.getElementById('btnSaveFields').parentElement.id,'parametersMenu');
  // Почта: комментарий уходит в письме и очищается при следующем открытии.
  d.querySelector('[data-sup-row-check]').click();await tick();
  d.querySelector('[data-mail-sup]').click();await tick();

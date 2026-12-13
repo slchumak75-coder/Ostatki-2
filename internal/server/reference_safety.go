@@ -142,7 +142,7 @@ func (s *AppServer) handleReferenceHistory(w http.ResponseWriter, r *http.Reques
 	}
 	c, err := xlsx.DecodeNomenclatureCatalog(raw)
 	if err != nil || len(c.Nomenclature) == 0 {
-		writeError(w, 400, "неверный эталон")
+		writeError(w, 400, "неверный шаблон")
 		return
 	}
 	if err = s.commitEtalonLocked(dir, c); err != nil {
