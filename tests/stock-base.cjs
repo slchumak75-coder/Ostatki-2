@@ -165,8 +165,16 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(!otherSupplierCell.classList.contains('stock-base-unavailable'),'other suppliers are excluded from base comparison');
     assert.ok(state.stockBaseUnavailableRows.has(11),'an exact barcode miss is unavailable even when no name analogue exists');
     otherSupplierCell.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
+    assert.ok(pop.classList.contains('hidden'),'another supplier does not open the base popup');
     d.querySelector('#tableBody [data-stock-row="11"] [data-edit-name="11"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
-    assert.ok(pop.classList.contains('hidden'),'no popup appears when no name analogue meets the threshold');
+    assert.ok(!pop.classList.contains('hidden'),'hovering a red unavailable row always opens the base popup');
+    assert.match(pop.textContent,/совпадений выше порога 80% не найдено/i,'the popup explains when no analogue passes the threshold');
+    assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0);
+    const defaultNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
+    defaultNameInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
+    assert.ok(!pop.classList.contains('hidden'),'hovering a red name input shows its base suggestions');
+    assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,5,'the default popup presents five best replacement options');
+    assert.ok(pop.querySelector('table.stock-base-options'),'base suggestions use the same table-style popover as similar products');
 
     const percentInput=d.getElementById('stockSimilarityPercent');
     assert.match(percentInput.title,/штрихкоду/i,'the percentage control explains that availability is verified by exact barcode');
@@ -189,13 +197,17 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     await waitForReconcile();
     assert.ok(state.stockBaseUnavailableRows.has(10),'a name threshold change cannot override a missing exact barcode');
     d.querySelector('#tableBody [data-stock-row="10"] [data-edit-name="10"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
-    assert.ok(pop.classList.contains('hidden'),'a name analogue equal to the threshold is excluded');
+    assert.ok(!pop.classList.contains('hidden'),'a red row still opens its popup when the only analogue equals the threshold');
+    assert.match(pop.textContent,/совпадений выше порога 80% не найдено/i,'below-threshold candidates are explained but never selectable');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0,'below-threshold candidates are never selectable');
 
     const suggestionCountInput=d.getElementById('inpStockBaseSuggestionCount');
     const allMainSuggestions=stockBaseSuggestions(items[0]);
     assert.equal(allMainSuggestions.total,6,'the total count includes matches beyond the display limit');
     assert.equal(allMainSuggestions.items.length,5,'the default setting shows five best analogues');
+    prepareStockBaseCatalog([...catalog,{id:10,name:'Электрический кабельный',vendorCode:'PREFIX-ALT',barcode:'0460001234510',priceWholesale:19,warehouseAll:'4',available:true}]);
+    assert.ok(stockBaseSuggestions({name:'Электр кабел'}).items.some(candidate=>candidate.id===10),'prefix-equivalent words are indexed as possible analogues, as in «Похожий товар»');
+    prepareStockBaseCatalog(catalog);
     const paramsCallsBefore=calls.filter(call=>call.path==='api/params').length;
     const setSuggestionCount=async value=>{
       suggestionCountInput.value=String(value);

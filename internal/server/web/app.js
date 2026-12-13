@@ -44,6 +44,7 @@
     stockBaseRecords: [],
     stockBaseByName: new Map(),
     stockBaseByToken: new Map(),
+    stockBaseByTokenPrefix: new Map(),
     stockBaseByBarcode: new Map(),
     stockBaseMatchCache: new Map(),
     stockBaseUnavailableRows: new Set(),
@@ -2796,21 +2797,31 @@
     return String(value||'').normalize('NFKC').replace(/[\s\u00a0\u200b\ufeff]/gu,'').toUpperCase();
   }
   function prepareStockBaseCatalog(items){
-    const records=[],byName=new Map(),byToken=new Map(),byBarcode=new Map();
+    const records=[],byName=new Map(),byToken=new Map(),byTokenPrefix=new Map(),byBarcode=new Map();
     for(const item of items||[]){
       const record={...item,barcode:String(item.barcode||''),signature:stockNameSignature(item.name)};
       records.push(record);
       if(record.signature.name){if(!byName.has(record.signature.name))byName.set(record.signature.name,[]);byName.get(record.signature.name).push(record);}
-      for(const token of record.signature.tokens){if(!byToken.has(token))byToken.set(token,[]);byToken.get(token).push(record);}
+      for(const token of record.signature.tokens){
+        if(!byToken.has(token))byToken.set(token,[]);byToken.get(token).push(record);
+        if(token.length>=4){
+          const prefix=token.slice(0,4);
+          if(!byTokenPrefix.has(prefix))byTokenPrefix.set(prefix,[]);
+          byTokenPrefix.get(prefix).push(record);
+        }
+      }
       const barcode=normalizeStockBarcode(record.barcode);
       if(barcode){if(!byBarcode.has(barcode))byBarcode.set(barcode,[]);byBarcode.get(barcode).push(record);}
     }
-    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseByBarcode=byBarcode;state.stockBaseMatchCache.clear();
+    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseByTokenPrefix=byTokenPrefix;state.stockBaseByBarcode=byBarcode;state.stockBaseMatchCache.clear();
   }
   function stockBaseNameCandidates(signature){
     const found=new Set();
     if(signature.name)for(const record of state.stockBaseByName.get(signature.name)||[])found.add(record);
-    for(const token of signature.tokens)for(const record of state.stockBaseByToken.get(token)||[])found.add(record);
+    for(const token of signature.tokens){
+      for(const record of state.stockBaseByToken.get(token)||[])found.add(record);
+      if(token.length>=4)for(const record of state.stockBaseByTokenPrefix.get(token.slice(0,4))||[])found.add(record);
+    }
     return found;
   }
   function stockBaseBarcodeStatus(barcode){
@@ -2925,19 +2936,18 @@
   }
   function showStockBasePopover(anchor){
     const row=Number(anchor.dataset.stockRow),item=state.rowMap.get(row);
-    if(!item || !state.stockBaseUnavailableRows.has(row)){
-      const pop=el('warehouseStockPopover');if(pop)pop.innerHTML='';
-      hideWarehouseStock();return;
-    }
-    const suggestions=stockBaseSuggestions(item);
-    if(!suggestions.items.length){
-      const pop=el('warehouseStockPopover');if(pop)pop.innerHTML='';
-      hideWarehouseStock();return;
-    }
-    const pop=el('warehouseStockPopover');
+    const unavailable=state.stockBaseUnavailableRows.has(row)||anchor.classList.contains('stock-base-unavailable');
+    if(!item||!unavailable){hideWarehouseStock();return;}
+    const suggestions=stockBaseSuggestions(item),pop=el('warehouseStockPopover');
     pop.dataset.stockBaseSourceRow=String(row);pop.classList.add('stock-base-popover');
-    const choices=`<div class="stock-base-options">${suggestions.items.map((candidate,index)=>`<button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="Подменить на этот товар; совпадение ${candidate.score}%"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>Штрихкод: ${esc(candidate.barcode||'—')} · Артикул: ${esc(candidate.vendorCode||'—')} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · warehouse_all: ${esc(candidate.warehouseAll||'—')} · ${candidate.score}%</small></button>`).join('')}</div>`;
-    pop.innerHTML=`<strong>Нет в наличии по базе</strong><div class="stock-base-query">${esc(item.name)}</div><div class="stock-match-note">Всего ${suggestions.total} вариантов. Показаны ${suggestions.items.length} лучших (настройка — ${normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount)}). Выбор обновит штрихкод, артикул, название и цену.</div>${choices}`;
+    const choices=suggestions.items.map((candidate,index)=>`<tr><td><button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="Подменить на этот товар; совпадение ${candidate.score}%"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>Артикул: ${esc(candidate.vendorCode||'—')} · Штрихкод: ${esc(candidate.barcode||'—')} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · Совпадение: ${candidate.score}%</small></button></td><td>${esc(candidate.warehouseAll||'—')}</td></tr>`).join('');
+    const summary=suggestions.items.length
+      ? `Всего ${suggestions.total} вариантов. Показаны ${suggestions.items.length} лучших (настройка — ${normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount)}). Выбор обновит штрихкод, артикул, название и цену.`
+      : `Совпадений выше порога ${state.stockSimilarityPercent}% не найдено.`;
+    const options=suggestions.items.length
+      ? `<table class="stock-base-options"><thead><tr><th>Товар</th><th>Наличие</th></tr></thead><tbody>${choices}</tbody></table>`
+      : `<p class="stock-base-empty">Проверьте название или снизьте порог сходства, чтобы увидеть подходящие аналоги.</p>`;
+    pop.innerHTML=`<strong>Нет в наличии по базе</strong><div class="stock-base-query">${esc(item.name)}</div><div class="stock-match-note">${summary}</div>${options}`;
     pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
     positionWarehouseStockPopover(anchor,pop,{preferRight:true});
   }
@@ -3025,7 +3035,7 @@
       state.stockBaseFileName=String(result.fileName||fileName);
       state.stockBaseLoaded=true;state.stockBaseStatusError='';state.stockBaseRevision++;
       cancelStockBaseReconciliation();
-      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseByBarcode.clear();state.stockBaseMatchCache.clear();
+      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseByTokenPrefix.clear();state.stockBaseByBarcode.clear();state.stockBaseMatchCache.clear();
       state.stockBaseUnavailableRows.clear();hideWarehouseStock();
       if(wasBaseMode){state.stockBaseMode=false;syncStockSearchControls();refreshStockBasePresentation();}
       if(wasBaseMode&&state.report)await toggleStockBaseMode();
@@ -3048,8 +3058,15 @@
       showToast(`Не удалось заменить товар: ${err.message}`);
     }
   }
+  function isStockBasePopoverAnchor(anchor){
+    return Boolean(anchor&&(state.stockBaseMode||anchor.classList.contains('stock-base-unavailable')));
+  }
+  function shouldSkipNameEditStockHover(target){
+    const input=target?.closest?.('[data-edit-name]');
+    return Boolean(input&&!isStockBasePopoverAnchor(input.closest('[data-stock-row]')));
+  }
   function showWarehouseStock(anchor){
-    if(state.stockBaseMode){showStockBasePopover(anchor);return;}
+    if(isStockBasePopoverAnchor(anchor)){showStockBasePopover(anchor);return;}
     if(state.stockHintsDisabled){hideWarehouseStock();return;}
     const it=state.rowMap.get(Number(anchor.dataset.stockRow));if(!it)return;
     const same=state.stockSearchMode==='similar',signature=stockNameSignature(it.name),key=stockProductKey(it),warehouse=it.warehouse||'';
@@ -3851,7 +3868,10 @@
         }
       });
     });
-    document.addEventListener('click',e=>{if(e.target.closest('[data-edit-name]'))hideWarehouseStock();});
+    document.addEventListener('click',e=>{
+      const input=e.target.closest('[data-edit-name]');
+      if(input&&!isStockBasePopoverAnchor(input.closest('[data-stock-row]')))hideWarehouseStock();
+    });
     el('btnSaveFields').addEventListener('click', saveFields);
     // Б83: обновление программы по присланному файлу новой версии.
     el('btnUpdateApp')?.addEventListener('click', async () => {
@@ -4826,8 +4846,8 @@
       replaceWithStockBaseProduct(Number(stockPop.dataset.stockBaseSourceRow),Number(choice.dataset.stockBaseProduct),choice);
     });
     document.addEventListener('click',e=>{
-      if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;
       const anchor=e.target.closest('[data-stock-row]');
+      if(shouldSkipNameEditStockHover(e.target))return;
       if(anchor){
         const row=Number(anchor.dataset.stockRow);
         if(stockPopoverPinnedRow===row){hideWarehouseStock();return;}
@@ -4836,17 +4856,17 @@
       }else if(!stockPop.contains(e.target))hideWarehouseStock();
     });
     document.addEventListener('mouseover',e=>{
-      if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;
+      if(shouldSkipNameEditStockHover(e.target))return;
       const anchor=e.target.closest('[data-stock-row]');
       if(anchor){cancelStockPopoverHide();if(stockPopoverPinnedRow===null && !anchor.contains(e.relatedTarget))showWarehouseStock(anchor);}
     });
     document.addEventListener('mouseout',e=>{
-      if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;
+      if(shouldSkipNameEditStockHover(e.target))return;
       const anchor=e.target.closest('[data-stock-row]');
       if(anchor && !anchor.contains(e.relatedTarget) && !stockPop.contains(e.relatedTarget))scheduleStockPopoverHide();
     });
-    document.addEventListener('focusin',e=>{if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;const anchor=e.target.closest('[data-stock-row]');if(anchor && stockPopoverPinnedRow===null){cancelStockPopoverHide();showWarehouseStock(anchor);}});
-    document.addEventListener('focusout',e=>{if(e.target.closest('[data-edit-name]')&&!state.stockBaseMode)return;if(e.target.closest('[data-stock-row]') && !stockPop.contains(e.relatedTarget))scheduleStockPopoverHide();});
+    document.addEventListener('focusin',e=>{if(shouldSkipNameEditStockHover(e.target))return;const anchor=e.target.closest('[data-stock-row]');if(anchor && stockPopoverPinnedRow===null){cancelStockPopoverHide();showWarehouseStock(anchor);}});
+    document.addEventListener('focusout',e=>{if(shouldSkipNameEditStockHover(e.target))return;if(e.target.closest('[data-stock-row]') && !stockPop.contains(e.relatedTarget))scheduleStockPopoverHide();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')hideWarehouseStock();});
     stockPop.addEventListener('mouseenter',cancelStockPopoverHide);
     stockPop.addEventListener('mouseleave',hideWarehouseStock);
