@@ -2566,15 +2566,18 @@ body.col-resize-active * {
 #tableScrollContainer::-webkit-scrollbar { display:none; width:0; height:0; }
 .table-order-scrollbar { grid-column:2; position:relative; width:14px; min-width:14px; min-height:0; background:var(--surface-alt); border:1px solid var(--border); border-left:0; border-radius:0 var(--radius) 0 0; touch-action:none; user-select:none; }
 .table-order-scrollbar[hidden] { display:none !important; }
-.table-order-scrollbar-thumb { position:absolute; z-index:1; top:0; left:2px; right:2px; min-height:26px; border-radius:99px; background:#8196aa; cursor:pointer; touch-action:none; }
+.table-order-scrollbar-thumb { position:absolute; z-index:1; top:0; left:50%; right:auto; width:10px; min-width:10px; min-height:26px; transform:translateX(-50%); border-radius:99px; background:#8196aa; cursor:pointer; touch-action:none; }
 .table-order-scrollbar-thumb:hover, .table-order-scrollbar-thumb:focus-visible { background:#5d758b; outline:2px solid color-mix(in srgb,var(--primary) 45%,transparent); outline-offset:1px; }
 [data-theme="islands"] .table-order-scrollbar { background:#f1f5f8; border-color:#d7e0e9; }
 [data-theme="islands"] .table-order-scrollbar-thumb { background:#8196aa; }
 [data-theme="islands"] .table-order-scrollbar-thumb:hover, [data-theme="islands"] .table-order-scrollbar-thumb:focus-visible { background:#5d758b; }
+/* Native-looking arrows sit directly on the track instead of boxed buttons. */
 .table-scroll-arrow {
   position: absolute;
-  left: 2px; right: 2px;
-  width: auto;
+  left: 50%; right: auto;
+  width: 10px; min-width: 10px;
+  padding: 0;
+  transform: translateX(-50%);
   height: 24px;
   font-size: 14px;
   font-weight: 700;
@@ -2582,17 +2585,19 @@ body.col-resize-active * {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
   cursor: pointer;
   user-select: none;
   z-index: 2;
   touch-action: none;
 }
-.table-scroll-arrow:hover { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); border-color: var(--primary); }
-.table-scroll-arrow:active { background: color-mix(in srgb, var(--primary) 25%, var(--surface)); }
+.table-scroll-arrow:hover { background: transparent; border-color: transparent; color: var(--primary); }
+.table-scroll-arrow:active { background: transparent; color: var(--primary-hover); }
 .table-scroll-arrow-up { top: 2px; }
 .table-scroll-arrow-down { bottom: 2px; }
 .table-scroll-arrow:disabled { opacity: 0.45; cursor: default; }

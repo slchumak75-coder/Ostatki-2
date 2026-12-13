@@ -233,6 +233,14 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(!pop.classList.contains('hidden'),'hovering a red name input shows its base suggestions');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,5,'the default popup presents five best replacement options');
     assert.ok(pop.querySelector('table.stock-base-options'),'base suggestions use the same table-style popover as similar products');
+    const savedPopoverSetTimeout=w.setTimeout,savedPopoverClearTimeout=w.clearTimeout;let popoverHideDelay=null,popoverHideCancelled=false;
+    w.setTimeout=(callback,delay)=>delay===1000?(popoverHideDelay=delay,7301):savedPopoverSetTimeout(callback,delay);
+    w.clearTimeout=id=>{if(id===7301)popoverHideCancelled=true;else savedPopoverClearTimeout(id);};
+    nameCell.dispatchEvent(new w.MouseEvent('mouseout',{bubbles:true,relatedTarget:d.body}));
+    assert.equal(popoverHideDelay,1000,'the popup hide delay starts when the pointer leaves the red cell');
+    pop.dispatchEvent(new w.MouseEvent('mouseenter'));
+    assert.equal(popoverHideCancelled,true,'moving into the popup cancels the pending hide delay');
+    w.setTimeout=savedPopoverSetTimeout;w.clearTimeout=savedPopoverClearTimeout;
 
     const percentInput=d.getElementById('stockSimilarityPercent');
     assert.match(percentInput.title,/штрихкоду/i,'the percentage control explains that availability is verified by exact barcode');
