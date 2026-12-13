@@ -11,8 +11,8 @@ w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap
 const js66=fs.readFileSync('internal/server/web/app.js','utf8');
 assert.equal(d.getElementById('btnExportTransferOrder'),null,'Экспорт переброс удалён с верхней панели');
 assert.doesNotMatch(js66,/btnExportTransferOrder|api\/export\/transfer-order/,'Обработчик экспорта переброса удалён');
-assert.equal(d.title,'Заказ — Вариант 7.70 • Управление закупками • Рейтинг • SBA');
-assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.70');
+assert.equal(d.title,'Заказ — Вариант 7.71 • Управление закупками • Рейтинг • SBA');
+assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.71');
 const tick=()=>new Promise(r=>setTimeout(r,70));
 (async()=>{try{
  await tick();const {state,refreshExcelTable,collectUIState,applyEnvelope}=w.__actions;
@@ -189,6 +189,23 @@ const tick=()=>new Promise(r=>setTimeout(r,70));
  Object.defineProperty(scroll,'scrollTop',{configurable:true,get:()=>simulatedScrollTop,set:value=>{simulatedScrollTop=value;}});
  scroll.getBoundingClientRect=()=>({top:0,right:120});d.getElementById('fltSupplier').value='Поставщик';
  w.__actions.syncTableOrderScrollbar();assert.equal(track.hidden,false,'Custom scrollbar appears when the table can scroll');assert.ok(Number.parseFloat(thumb.style.height)>0,'Custom thumb tracks the scrollable extent');
+ // The thumb, track clicks and drags all use the same travel range between the arrow controls.
+ Object.defineProperty(track,'clientHeight',{configurable:true,value:300});Object.defineProperty(track,'clientTop',{configurable:true,value:1});
+ Object.defineProperty(thumb,'offsetHeight',{configurable:true,get:()=>Number.parseFloat(thumb.style.height)||0});
+ track.getBoundingClientRect=()=>({top:100,right:120,height:300});simulatedScrollHeight=1100;simulatedScrollTop=0;w.__actions.syncTableOrderScrollbar();
+ const thumbHeight=thumb.offsetHeight,thumbTravel=Math.max(0,Math.max(26,track.clientHeight-56)-thumbHeight);assert.equal(thumbTravel,218,'reserved arrow space is excluded from the draggable range');
+ const makePointerEvent=(type,clientY,pointerId=1)=>{const event=new w.MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientY});Object.defineProperties(event,{pointerId:{value:pointerId},isPrimary:{value:true}});return event;};
+ const trackClick=makePointerEvent('pointerdown',100+track.clientTop+28+thumbTravel/2+thumbHeight/2);track.dispatchEvent(trackClick);
+ assert.equal(simulatedScrollTop,500,'clicking the middle of the visible track maps to the middle of the scroll range');assert.equal(Number.parseFloat(thumb.style.top),137,'the thumb remains centered at the clicked position');
+ simulatedScrollTop=0;w.__actions.syncTableOrderScrollbar();const dragStartY=100+track.clientTop+Number.parseFloat(thumb.style.top)+thumbHeight/2;
+ thumb.dispatchEvent(makePointerEvent('pointerdown',dragStartY,7));thumb.dispatchEvent(makePointerEvent('pointermove',dragStartY+thumbTravel,7));
+ assert.equal(simulatedScrollTop,1000,'dragging exactly to the lower arrow boundary reaches the bottom');assert.equal(Number.parseFloat(thumb.style.top),246,'the thumb stops above the lower arrow instead of overshooting');
+ thumb.dispatchEvent(makePointerEvent('pointerup',dragStartY+thumbTravel,7));
+ simulatedScrollTop=500;scroll.dispatchEvent(new w.Event('scroll'));const arrowScrollBefore=simulatedScrollTop;
+ d.getElementById('tableScrollArrowUp').dispatchEvent(makePointerEvent('pointerdown',200,8));
+ assert.equal(simulatedScrollTop,arrowScrollBefore,'pressing an arrow does not first jump the scrollbar track');
+ d.getElementById('tableScrollArrowUp').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));assert.equal(simulatedScrollTop,400,'the arrow still scrolls by one viewport');
+ simulatedScrollHeight=1000;simulatedScrollTop=100;w.__actions.syncTableOrderScrollbar();
  // Changing the supplier keeps the current row/offset when possible and
  // falls back to the closest equivalent position if that row was filtered out.
  state.colFilters={};for(const set of Object.values(state.msFilters))set.clear();if(d.getElementById('inpSearch'))d.getElementById('inpSearch').value='';d.getElementById('fltSupplier').value='';refreshExcelTable();

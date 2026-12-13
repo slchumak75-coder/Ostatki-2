@@ -4,6 +4,10 @@
   const VIRTUAL_THRESHOLD = 400;
   const VIRTUAL_WINDOW = 180;
   const VIRTUAL_OVERSCAN = 55;
+  const TABLE_ORDER_SCROLLBAR_ARROW_HEIGHT = 24;
+  const TABLE_ORDER_SCROLLBAR_ARROW_GAP = 4;
+  const TABLE_ORDER_SCROLLBAR_THUMB_INSET = TABLE_ORDER_SCROLLBAR_ARROW_HEIGHT + TABLE_ORDER_SCROLLBAR_ARROW_GAP;
+  const TABLE_ORDER_SCROLLBAR_ARROWS_RESERVED = 2 * TABLE_ORDER_SCROLLBAR_THUMB_INSET;
   // Батч-69: шаг строки калибруется по фактической отрисовке
   // (calibrateRowPitch): если реальный шаг не 24px, вся виртуальная
   // математика обязана идти от измеренного, иначе курсор «съезжает».
@@ -48,6 +52,7 @@
     stockBaseByTokenPrefix: new Map(),
     stockBaseByBarcode: new Map(),
     stockBaseMatchCache: new Map(),
+    stockBaseSuggestionCache: new Map(),
     stockBaseUnavailableRows: new Set(),
     stockBaseReplacements: {},
     stockBaseSuggestionCount: 5,
@@ -462,15 +467,16 @@
     const sku=String(it.sku||'').trim();
     return sku ? JSON.stringify(['sku',sku]) : JSON.stringify(['name',String(it.group||'').trim(),String(it.name||'').trim()]);
   }
+  let stockBaseComparisonInputsByRow = new Map();
   function indexReportItems(rep) {
     hideWarehouseStock();
     state.stockByProduct.clear();
     state.stockSearchProducts=[];
-    state.stockBaseUnavailableRows.clear();
     const products=new Map();
+    const trackStockBaseInputs = state.stockBaseMode && state.stockBaseRecords.length > 0;
+    const nextStockBaseComparisonInputsByRow = new Map();
     state.rowMap.clear();
-    if (!rep?.items) return;
-    const items = rep.items;
+    const items = rep?.items || [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       state.rowMap.set(it.excelRow, it);
@@ -489,11 +495,24 @@
       if (it.isOverstock) {
         it._ovSearchLC = `${it.name || ''} ${rawSku} ${it.group || ''} ${it.supplier || ''} ${it.warehouse || ''}`.toLowerCase();
       }
+      if (trackStockBaseInputs && isTDKomplektSupplier(it.supplier)) {
+        const barcode = normalizeStockBarcode(it.barcode);
+        if (barcode) nextStockBaseComparisonInputsByRow.set(Number(it.excelRow), barcode);
+      }
     }
     state.stockSearchProducts=[...products.values()];
-    if(state.stockBaseMode && state.stockBaseRecords.length){
-      runStockBaseReconciliation().catch(err=>showToast(`Не удалось обновить сверку с базой: ${err.message}`));
+    if (!trackStockBaseInputs) return false;
+    let comparisonInputsChanged = nextStockBaseComparisonInputsByRow.size !== stockBaseComparisonInputsByRow.size;
+    if (!comparisonInputsChanged) {
+      for (const [row, barcode] of nextStockBaseComparisonInputsByRow) {
+        if (stockBaseComparisonInputsByRow.get(row) !== barcode) {
+          comparisonInputsChanged = true;
+          break;
+        }
+      }
     }
+    stockBaseComparisonInputsByRow = nextStockBaseComparisonInputsByRow;
+    return comparisonInputsChanged;
   }
 
   // Б82: тихий коммит количества (pushOverrideToServer, silent) заменяет
@@ -1237,6 +1256,7 @@
     state.stockBaseMode=false;
     state.stockBaseLoading=false;
     state.stockBaseUnavailableRows.clear();
+    state.stockBaseSuggestionCache.clear();
     state.stockBaseReplacements={};
     state.report = null;
     state.overstockExportRows = [];
@@ -1348,7 +1368,7 @@
       return;
     }
 
-    indexReportItems(state.report);
+    const stockBaseComparisonInputsChanged = indexReportItems(state.report);
 
     const shouldRestoreSaved = Boolean(opts.restoreSaved || (opts.initialBoot && env.savedFileName));
 
@@ -1514,7 +1534,7 @@
       applyTableColumnWidths(el('suppliersTable'), ui.suppliersColWidths);
       restoreSavedFields();
       refreshMailSentMarks();
-      if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation(0);
+      if(state.stockBaseMode&&state.stockBaseRecords.length&&stockBaseComparisonInputsChanged)scheduleStockBaseReconciliation();
 
       const targetScroll = Number(ui.scrollY) || 0;
       requestAnimationFrame(() => {
@@ -1541,7 +1561,7 @@
     renderOverstockView(state.report);
     restoreSavedFields();
     refreshMailSentMarks();
-    if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation(0);
+    if(state.stockBaseMode&&state.stockBaseRecords.length&&stockBaseComparisonInputsChanged)scheduleStockBaseReconciliation();
   }
 
   function syncParamsControls(rep) {
@@ -2376,6 +2396,15 @@
     return target;
   }
 
+  function tableOrderScrollbarThumbHeight(thumb) {
+    return thumb.offsetHeight || Number.parseFloat(thumb.style.height) || 0;
+  }
+
+  function tableOrderScrollbarThumbTravel(trackHeight, thumbHeight) {
+    const usableTrackHeight = Math.max(26, trackHeight - TABLE_ORDER_SCROLLBAR_ARROWS_RESERVED);
+    return Math.max(0, usableTrackHeight - thumbHeight);
+  }
+
   function syncTableOrderScrollbar() {
     const container = el('tableScrollContainer'), track = el('tableOrderScrollbar'), thumb = el('tableOrderScrollbarThumb');
     if (!container || !track || !thumb) return;
@@ -2389,24 +2418,20 @@
     const expectedHeight = headHeight + state.filteredItems.length * VIRTUAL_ROW_HEIGHT + footHeight;
     const contentHeight = Math.max(measuredHeight, expectedHeight);
     const scrollRange = Math.max(0, contentHeight - viewportHeight);
-    const trackHeight = track.clientHeight || viewportHeight;
-    if (scrollRange <= 1 || trackHeight <= 0 || viewportHeight <= 0) {
+    const fallbackTrackHeight = track.clientHeight || viewportHeight;
+    if (scrollRange <= 1 || fallbackTrackHeight <= 0 || viewportHeight <= 0) {
       track.hidden = true;
       return;
     }
     track.hidden = false;
-    // Стрелки вверх/вниз занимают по ~24px + зазоры, вычитаем их из полезной высоты трека
-    const ARROW_GAP = 4;
-    const ARROW_H = 24;
-    const arrowsTotal = 2 * ARROW_H + 2 * ARROW_GAP; // ~56 px
-    const usableTrackHeight = Math.max(26, trackHeight - arrowsTotal);
-    const thumbHeight = Math.min(usableTrackHeight, Math.max(26, usableTrackHeight * viewportHeight / Math.max(viewportHeight, contentHeight)));
-    const thumbTravel = Math.max(0, usableTrackHeight - thumbHeight);
-    const thumbTop = scrollRange ? thumbTravel * container.scrollTop / scrollRange : 0;
-    thumb.style.height = `${Math.round(thumbHeight)}px`;
-    // Отступ от верхней стрелки
-    const thumbOffsetTop = ARROW_H + ARROW_GAP;
-    thumb.style.top = `${Math.round(thumbOffsetTop + thumbTop)}px`;
+    const trackHeight = track.clientHeight || fallbackTrackHeight;
+    const usableTrackHeight = Math.max(26, trackHeight - TABLE_ORDER_SCROLLBAR_ARROWS_RESERVED);
+    const thumbHeight = Math.round(Math.min(usableTrackHeight, Math.max(26, usableTrackHeight * viewportHeight / Math.max(viewportHeight, contentHeight))));
+    const thumbTravel = tableOrderScrollbarThumbTravel(trackHeight, thumbHeight);
+    const clampedScrollTop = Math.max(0, Math.min(scrollRange, container.scrollTop));
+    const thumbTop = scrollRange ? thumbTravel * clampedScrollTop / scrollRange : 0;
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.top = `${Math.round(TABLE_ORDER_SCROLLBAR_THUMB_INSET + thumbTop)}px`;
     thumb.setAttribute('aria-valuemax', String(Math.round(scrollRange)));
     thumb.setAttribute('aria-valuenow', String(Math.round(container.scrollTop)));
   }
@@ -2428,15 +2453,17 @@
 
   function initTableOrderScrollbar() {
     const container = el('tableScrollContainer'), track = el('tableOrderScrollbar'), thumb = el('tableOrderScrollbarThumb');
+    const btnUp = el('tableScrollArrowUp'), btnDown = el('tableScrollArrowDown');
     if (!container || !track || !thumb) return;
     track.addEventListener('pointerdown', event => {
-      if (event.target === thumb || thumb.contains(event.target) || event.button !== 0) return;
+      if (event.target === thumb || thumb.contains(event.target) || btnUp?.contains(event.target) || btnDown?.contains(event.target) || event.button !== 0) return;
       const trackRect = track.getBoundingClientRect();
-      const travel = Math.max(1, track.clientHeight - thumb.offsetHeight);
+      const thumbHeight = tableOrderScrollbarThumbHeight(thumb);
+      const travel = tableOrderScrollbarThumbTravel(track.clientHeight, thumbHeight);
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
-      // Вычитаем отступ верхней стрелки из позиции клика по треку
-      const arrowOffset = 28; // 24px arrow + 4px gap
-      const position = Math.max(0, Math.min(travel, event.clientY - trackRect.top - arrowOffset - thumb.offsetHeight / 2));
+      if (travel <= 0 || maxScroll <= 0) { event.preventDefault(); return; }
+      const pointerY = event.clientY - trackRect.top - track.clientTop;
+      const position = Math.max(0, Math.min(travel, pointerY - TABLE_ORDER_SCROLLBAR_THUMB_INSET - thumbHeight / 2));
       container.scrollTop = Math.round(position / travel * maxScroll);
       syncTableOrderScrollbar();
       event.preventDefault();
@@ -2450,8 +2477,10 @@
         jumpFromTableScrollbarThumb(event);
         return;
       }
-      const travel = Math.max(1, track.clientHeight - thumb.offsetHeight);
+      const thumbHeight = tableOrderScrollbarThumbHeight(thumb);
+      const travel = tableOrderScrollbarThumbTravel(track.clientHeight, thumbHeight);
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      if (travel <= 0 || maxScroll <= 0) return;
       tableScrollbarDrag = { pointerId:event.pointerId, startY:event.clientY, startScroll:container.scrollTop, travel, maxScroll };
       try { thumb.setPointerCapture(event.pointerId); } catch (_) {}
       event.preventDefault();
@@ -2485,8 +2514,6 @@
       tableScrollbarResizeObserver = new window.ResizeObserver(syncTableOrderScrollbar);
       tableScrollbarResizeObserver.observe(container);
     }
-    const btnUp = el('tableScrollArrowUp');
-    const btnDown = el('tableScrollArrowDown');
     if (btnUp && btnDown) {
       const PAGE_STEP = () => Math.max(1, container.clientHeight);
       const updateArrowState = () => {
@@ -2762,9 +2789,9 @@
   }
 
   let stockPopoverPinnedRow=null,stockPopoverHideTimer=null,stockBaseReconcileTimer=null,stockBaseCatalogLoadPromise=null;
-  const STOCK_BASE_RECONCILE_BATCH_SIZE=64;
-  const STOCK_BASE_RECONCILE_DEBOUNCE_MS=180;
-  const STOCK_POPOVER_HIDE_DELAY_MS=1200;
+  const STOCK_BASE_RECONCILE_BATCH_SIZE=512;
+  const STOCK_BASE_RECONCILE_DEBOUNCE_MS=1000;
+  const STOCK_POPOVER_HIDE_DELAY_MS=1000;
   function cancelStockPopoverHide(){clearTimeout(stockPopoverHideTimer);stockPopoverHideTimer=null;}
   function scheduleStockPopoverHide(){
     cancelStockPopoverHide();
@@ -2855,7 +2882,7 @@
       const barcode=normalizeStockBarcode(record.barcode);
       if(barcode){if(!byBarcode.has(barcode))byBarcode.set(barcode,[]);byBarcode.get(barcode).push(record);}
     }
-    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseByTokenPrefix=byTokenPrefix;state.stockBaseByBarcode=byBarcode;state.stockBaseMatchCache.clear();
+    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseByTokenPrefix=byTokenPrefix;state.stockBaseByBarcode=byBarcode;state.stockBaseMatchCache.clear();state.stockBaseSuggestionCache.clear();
   }
   function stockBaseNameCandidates(signature){
     const found=new Set();
@@ -2873,8 +2900,12 @@
   async function reconcileStockBaseAgainstReport(revision=state.stockBaseReconcileRevision+1){
     state.stockBaseReconcileRevision=revision;
     const report=state.report,items=report?.items||[];
-    const isCurrent=()=>revision===state.stockBaseReconcileRevision&&state.report===report;
-    const unavailableRows=new Set(),cache=state.stockBaseMatchCache;
+    // The answer depends only on the comparison inputs (supplier/barcode/row),
+    // not on unrelated report fields such as order quantities. Callers bump the
+    // revision when those inputs change, so a quantity-only refresh need not
+    // cancel and restart a long scan.
+    const isCurrent=()=>revision===state.stockBaseReconcileRevision;
+    const unavailableRows=new Set(),comparisonInputsByRow=new Map(),cache=state.stockBaseMatchCache;
     if(cache.size>20000)cache.clear();
     for(let i=0;i<items.length;i++){
       if(!isCurrent())return false;
@@ -2882,6 +2913,7 @@
       if(isTDKomplektSupplier(item.supplier)){
         const barcode=normalizeStockBarcode(item.barcode);
         if(barcode){
+          comparisonInputsByRow.set(row,barcode);
           let status=cache.get(barcode);
           if(status===undefined){
             status=stockBaseBarcodeStatus(barcode);
@@ -2898,6 +2930,7 @@
     }
     if(!isCurrent())return false;
     state.stockBaseUnavailableRows=unavailableRows;
+    stockBaseComparisonInputsByRow=comparisonInputsByRow;
     return true;
   }
   function cancelStockBaseReconciliation(){
@@ -2911,11 +2944,17 @@
     document.querySelectorAll('.stock-base-unavailable').forEach(node=>node.classList.remove('stock-base-unavailable'));
     hideWarehouseStock();
   }
+  function refreshStockBaseHighlights(){
+    const unavailableRows=state.stockBaseUnavailableRows;
+    document.querySelectorAll('[data-stock-row]').forEach(node=>{
+      node.classList.toggle('stock-base-unavailable',state.stockBaseMode&&unavailableRows.has(Number(node.dataset.stockRow)));
+    });
+  }
   function finishStockBaseReconciliation(revision,completed,refresh=true){
     if(revision!==state.stockBaseReconcileRevision)return false;
     state.stockBaseReconciling=false;
     syncStockSearchControls();
-    if(completed&&refresh&&state.stockBaseMode)refreshStockBasePresentation();
+    if(completed&&refresh&&state.stockBaseMode)refreshStockBaseHighlights();
     return completed;
   }
   async function runStockBaseReconciliation({refresh=true}={}){
@@ -2936,9 +2975,12 @@
     if(!state.stockBaseMode||!state.stockBaseRecords.length)return;
     if(stockBaseReconcileTimer!==null)clearTimeout(stockBaseReconcileTimer);
     const revision=++state.stockBaseReconcileRevision;
-    state.stockBaseReconciling=true;
-    clearStockBaseHighlights();
-    syncStockSearchControls();
+    // Keep the last completed comparison visible while the quiet refresh is
+    // pending. A background check is silent; it must not flash the button or
+    // clear all red rows before the replacement result is ready.
+    const wasReconciling=state.stockBaseReconciling;
+    state.stockBaseReconciling=false;
+    if(wasReconciling)syncStockSearchControls();
     stockBaseReconcileTimer=setTimeout(async()=>{
       stockBaseReconcileTimer=null;
       try{
@@ -2951,18 +2993,28 @@
   }
   function stockBaseSuggestions(item){
     const barcode=normalizeStockBarcode(item?.barcode);
+    const threshold=Number(state.stockSimilarityPercent)||0;
+    const limit=normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount);
+    const cacheKey=`${state.stockBaseRevision}\u0000${barcode}\u0000${threshold}\u0000${limit}`;
+    const cache=state.stockBaseSuggestionCache;
+    const cached=cache.get(cacheKey);
+    if(cached)return cached;
+    const remember=result=>{
+      if(cache.size>=5000)cache.clear();
+      cache.set(cacheKey,result);
+      return result;
+    };
     const sources=barcode?state.stockBaseByBarcode.get(barcode)||[]:[];
     const source=sources.find(record=>record.signature?.name)||sources[0]||null;
-    if(!source||!source.signature?.name)return {source,items:[],total:0};
+    if(!source||!source.signature?.name)return remember({source,items:[],total:0});
     const signature=source.signature,records=stockBaseNameCandidates(signature),matched=[];
     for(const record of records){
       if(record===source||normalizeStockBarcode(record.barcode)===barcode||!record.available||!String(record.name||'').trim())continue;
       const score=stockNameScore(signature,record.signature);
-      if(score>state.stockSimilarityPercent)matched.push({...record,score});
+      if(score>threshold)matched.push({...record,score});
     }
     matched.sort((a,b)=>b.score-a.score || String(a.name).localeCompare(String(b.name),'ru') || String(a.vendorCode).localeCompare(String(b.vendorCode),'ru'));
-    const limit=normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount);
-    return {source,items:matched.slice(0,limit),total:matched.length};
+    return remember({source,items:matched.slice(0,limit),total:matched.length});
   }
   async function loadStockBaseCatalogIfNeeded(){
     if(state.stockBaseRecords.length)return;
@@ -3141,7 +3193,7 @@
       state.stockBaseSavedAt=String(result.savedAt||'');
       state.stockBaseLoaded=true;state.stockBaseStatusError='';state.stockBaseRevision++;
       cancelStockBaseReconciliation();
-      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseByTokenPrefix.clear();state.stockBaseByBarcode.clear();state.stockBaseMatchCache.clear();
+      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseByTokenPrefix.clear();state.stockBaseByBarcode.clear();state.stockBaseMatchCache.clear();state.stockBaseSuggestionCache.clear();
       state.stockBaseUnavailableRows.clear();hideWarehouseStock();
       if(wasBaseMode){state.stockBaseMode=false;syncStockSearchControls();refreshStockBasePresentation();}
       if(wasBaseMode&&state.report)await toggleStockBaseMode();
@@ -3156,6 +3208,13 @@
       const env=await apiPost('api/stock-base/replace',{excelRow,catalogId},{unabortable:true});
       const item=env?.report?.items?.find(candidate=>Number(candidate.excelRow)===excelRow);
       if(!item)throw new Error('Сервер не подтвердил замену строки');
+      if(state.stockBaseMode){
+        const barcode=isTDKomplektSupplier(item.supplier)?normalizeStockBarcode(item.barcode):'';
+        if(barcode)stockBaseComparisonInputsByRow.set(excelRow,barcode);else stockBaseComparisonInputsByRow.delete(excelRow);
+        const selected=state.stockBaseRecords.find(record=>Number(record.id)===catalogId);
+        if(!barcode||selected?.available)state.stockBaseUnavailableRows.delete(excelRow);
+        else state.stockBaseUnavailableRows.add(excelRow);
+      }
       applyEnvelope(env);
       state.hasUnsavedChanges=true;
       showToast(`Товар заменён в строке ${excelRow}: ${item.name}`);
@@ -5671,7 +5730,10 @@
         if (silent) {
           if (env.report) {
             state.report = env.report;
-            indexReportItems(state.report);
+            const stockBaseComparisonInputsChanged = indexReportItems(state.report);
+            if (state.stockBaseMode && state.stockBaseRecords.length && stockBaseComparisonInputsChanged) {
+              scheduleStockBaseReconciliation();
+            }
             if (state.pendingOverrides.size > 0) {
               for (const [r, q] of state.pendingOverrides.entries()) {
                 const t = state.rowMap.get(r);
@@ -7084,7 +7146,7 @@
     state.filledOrderScopes=new Set(ui.filledOrderScopes||[]);state.autoFilledQuantities={...(ui.autoFilledQuantities||{})};state.orderTransferRows=new Set(ui.orderTransferRows||[]);state.highlightedOrderRows=new Set(ui.highlightedOrderRows||[]);state.extendedOrderSuppliers=new Set(ui.extendedOrderSuppliers||[]);
     pruneHighlightedRowsToSelectedSupplier();
     state.stockSimilarityPercent=ui.stockSimilarityPercent??80;state.stockSearchMode=ui.stockSearchMode||'other';state.stockHintsDisabled=Boolean(ui.stockHintsDisabled);state.extendedOrderSuppliers=new Set(ui.extendedOrderSuppliers||[]);
-    if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation(0);else syncStockSearchControls();
+    syncStockSearchControls();
     state.comparison=view.comparison?new Map(view.comparison):null;
     syncPropertyFilters();switchTabUI(ui.activeTab||'table');
     paramsBodyUserManaged=false;syncPlanningChrome(ui.paramsExpanded,ui.paramsExpanded);

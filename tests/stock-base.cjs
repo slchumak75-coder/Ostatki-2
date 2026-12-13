@@ -83,14 +83,14 @@ w.fetch=async(path,options={})=>{
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,indexReportItems,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
+    const {state,indexReportItems,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -128,7 +128,8 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.match(css,/\.stock-base-option-name\s*\{[^}]*flex:1 1 45%/,'long product names expand into unused width when metadata is short');
     assert.match(css,/\.stock-base-option\s+small\s*\{[^}]*flex:0 1 auto/,'metadata keeps its natural width and shrinks before needlessly truncating the product name');
     const appJs=fs.readFileSync('internal/server/web/app.js','utf8');
-    assert.match(appJs,/const STOCK_POPOVER_HIDE_DELAY_MS=1200/,'the replacement popover has a longer, explicit hide delay');
+    assert.match(appJs,/const STOCK_POPOVER_HIDE_DELAY_MS=1000/,'the replacement popover remains for one second after the pointer leaves');
+    assert.match(appJs,/const STOCK_BASE_RECONCILE_DEBOUNCE_MS=1000/,'background comparison waits for one second of quiet before rerunning');
     assert.match(css,/\.tabs-bar-left\s*\{[^}]*flex-wrap:\s*wrap/s,'toolbar controls wrap instead of overlapping at narrow widths');
     assert.match(css,/\.stock-mode-controls\s*\{[^}]*gap:\s*6px/s,'warehouse mode buttons are visually separated');
 
@@ -145,6 +146,21 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(state.stockBaseUnavailableRows.has(12),'rows with nonzero statement stock are also compared');
     assert.ok(!state.stockBaseUnavailableRows.has(13),'an exact barcode available in the base is accepted');
     assert.ok(state.stockBaseUnavailableRows.has(14),'unhighlighted ТД Комплект rows are included');
+    const reconciledRows=new Set(state.stockBaseUnavailableRows),reconcileRevision=state.stockBaseReconcileRevision,originalIndexedReport=state.report;
+    state.report={...originalIndexedReport,items:originalIndexedReport.items.map(item=>({...item,finalOrderQty:(Number(item.finalOrderQty)||0)+1}))};
+    assert.equal(indexReportItems(state.report),false,'order-only report updates do not invalidate barcode availability');
+    assert.equal(state.stockBaseReconcileRevision,reconcileRevision,'indexing an order-only refresh does not restart the full base comparison');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[...reconciledRows].sort((a,b)=>a-b),'order-only refreshes preserve the completed base results');
+    state.report=originalIndexedReport;indexReportItems(state.report);
+    const savedSetTimeout=w.setTimeout,savedClearTimeout=w.clearTimeout;let scheduledBaseRefresh=null;
+    w.setTimeout=(callback,delay)=>{scheduledBaseRefresh={callback,delay};return 7654;};w.clearTimeout=()=>{};
+    scheduleStockBaseReconciliation();
+    assert.equal(scheduledBaseRefresh.delay,1000,'background comparison is debounced for one second');
+    assert.equal(state.stockBaseReconciling,false,'a quiet background refresh does not flash the toolbar into the busy state');
+    assert.equal(d.getElementById('btnStockBaseMode').textContent,'База','the comparison button stays stable while cached rows remain visible');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[...reconciledRows].sort((a,b)=>a-b),'the last completed comparison stays in memory until the refreshed result is ready');
+    w.setTimeout=savedSetTimeout;w.clearTimeout=savedClearTimeout;await scheduledBaseRefresh.callback();
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[...reconciledRows].sort((a,b)=>a-b),'the quiet refresh replaces cached results atomically');
     assert.ok(d.querySelector('#tableBody [data-stock-row="12"]').classList.contains('stock-base-unavailable'),'a nonzero-stock row is visibly included in the comparison');
     assert.ok(d.querySelector('#tableBody [data-stock-row="14"]').classList.contains('stock-base-unavailable'),'an unhighlighted row is visibly included in the comparison');
     assert.ok(!state.stockBaseUnavailableRows.has(15),'rows without a barcode cannot be compared exactly and are not guessed by name');
@@ -195,11 +211,13 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(state.stockBaseUnavailableRows.has(10),'barcode availability is independent of the name threshold');
     state.stockSimilarityPercent=0;
     const allPipeMatches=stockBaseSuggestions(items[2]);
+    assert.equal(stockBaseSuggestions(items[2]),allPipeMatches,'replacement candidates are calculated once and reused from memory for the same barcode/settings');
     assert.equal(allPipeMatches.items.length,1,'the one matching pipe candidate is identified');
     const pipeMatchScore=allPipeMatches.items[0].score;
     assert.ok(pipeMatchScore>0);
     state.stockSimilarityPercent=pipeMatchScore-1;
     const aboveThreshold=stockBaseSuggestions(items[2]);
+    assert.notEqual(aboveThreshold,allPipeMatches,'changing the threshold builds a separate cached result');
     assert.equal(aboveThreshold.items.length,1,'a name analogue strictly above the threshold is offered');
     assert.equal(aboveThreshold.total,1);
     assert.equal(aboveThreshold.items[0].score,pipeMatchScore);
