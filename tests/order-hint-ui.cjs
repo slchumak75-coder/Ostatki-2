@@ -58,10 +58,12 @@ assert.ok(d.getElementById('btnHighlightZero'),'Б78: кружок «0» вну�
  td9.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
  assert.ok(!pop.classList.contains('hidden'),'окно показано для соседней ячейки');
  assert.equal(pop.textContent.trim(),'5');
- // Подсвеченная строка без рекомендации (алгоритм 0, в заказе 0) — нуль не показывается, окошка нет.
+ // Рейтинг 2+ при нулевом остатке остаётся рекомендацией даже при нулевом расчёте: показываем серверный минимум 1.
  const td11=d.querySelector('input[data-qty-row="11"]').closest('td.order-cell');
  td11.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
- assert.ok(pop.classList.contains('hidden'),'нулевая рекомендация не показывается');
+ assert.ok(td11.querySelector('input').classList.contains('order-highlighted'),'строка с рейтингом и нулевым остатком подсвечена как рекомендация');
+ assert.ok(!pop.classList.contains('hidden'),'подсказка показывается на каждой подсвеченной рекомендации');
+ assert.equal(pop.textContent.trim(),'1','нулевой расчёт рейтинговой строки без остатка поднимается до минимума 1');
  // Подсвеченная строка с нулевым авторасчётом, но с заказом 7 — в окошке 7, а не 0.
  const td12=d.querySelector('input[data-qty-row="12"]').closest('td.order-cell');
  td12.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));

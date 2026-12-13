@@ -2764,10 +2764,11 @@
   let stockPopoverPinnedRow=null,stockPopoverHideTimer=null,stockBaseReconcileTimer=null,stockBaseCatalogLoadPromise=null;
   const STOCK_BASE_RECONCILE_BATCH_SIZE=64;
   const STOCK_BASE_RECONCILE_DEBOUNCE_MS=180;
+  const STOCK_POPOVER_HIDE_DELAY_MS=1200;
   function cancelStockPopoverHide(){clearTimeout(stockPopoverHideTimer);stockPopoverHideTimer=null;}
   function scheduleStockPopoverHide(){
     cancelStockPopoverHide();
-    if(stockPopoverPinnedRow===null)stockPopoverHideTimer=setTimeout(hideWarehouseStock,700);
+    if(stockPopoverPinnedRow===null)stockPopoverHideTimer=setTimeout(hideWarehouseStock,STOCK_POPOVER_HIDE_DELAY_MS);
   }
   function hideWarehouseStock(){
     cancelStockPopoverHide();stockPopoverPinnedRow=null;
@@ -4035,7 +4036,7 @@
     async function saveEtalonWithConfirm(epoch) {
       await syncProperties();
       const preview=await apiGet('api/etalon/preview');
-      if(!await safetyDialog('Заменить действующий шаблон?',`Действующий шаблон: ${preview.source||'источник неизвестен'} • ${preview.savedAt||'не сохранён'}\nНовый источник: ${preview.newSource}\nПозиций: ${preview.total}\nИзменится галочек: ${preview.marks}\nОстатков: ${preview.stocks}\nРейтингов: ${preview.ratings}\nДобавится новых строк: ${preview.added}\n\nПредыдущий шаблон останется в истории (до 10 версий).`))return false;
+      if(!await safetyDialog('Заменить действующий шаблон?',`Действующий шаблон: ${preview.source||'источник неизвестен'} • ${preview.savedAt||'не сохранён'}\nНовый источник: ${preview.newSource}\nПозиций: ${preview.total}\nИзменится состояние галочек «+»: ${preview.marks}\nОстатков: ${preview.stocks}\nРейтингов: ${preview.ratings}\nДобавится новых строк: ${preview.added}\n\nСравнение идёт по всей ведомости, независимо от фильтров. Счётчик «+» включает любые отличия от действующего шаблона, в том числе автоматическое снятие галочки при росте остатка относительно остатка на момент её установки.\nПредыдущий шаблон останется в истории (до 10 версий).`))return false;
       const result=await apiPost('api/etalon/save-confirmed',{token:preview.token}, {unabortable:true});
       if(epoch===state.clientEpoch && result.state) keepPropertyRowsStable(()=>applyEnvelope(result.state));
       updateEtalon(result);
@@ -5159,11 +5160,13 @@
       const pop = el('orderHintPopover');
       if (orderHintRow === rowNum && !pop.classList.contains('hidden')) return;
       orderHintRow = rowNum;
-      // Подсвеченная строка не должна показывать нуль: рекомендация
-      // алгоритма автозаказа, при нуле — фактическое количество в
-      // заказе; если рекомендации нет совсем — окошко не показывается.
+      // Подсвеченная строка должна показывать положительную рекомендацию:
+      // сначала расчёт автозаказа, затем фактический заказ; для рейтинга
+      // 2+ без остатка серверный автозаказ поднимает ноль до минимума 1.
       const recAuto = Math.round(it.autoOrderQty || 0);
-      const rec = recAuto > 0 ? recAuto : Math.round(it.finalOrderQty || 0);
+      const recFinal = Math.round(it.finalOrderQty || 0);
+      const ratedZeroStockMinimum = Number(it.salesSegment) >= 2 && Number(it.closingStock) <= 0 ? 1 : 0;
+      const rec = recAuto > 0 ? recAuto : Math.max(recFinal, ratedZeroStockMinimum);
       if (rec <= 0) { hideOrderHint(); return; }
       pop.textContent = fmtInt(rec);
       pop.classList.remove('hidden');

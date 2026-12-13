@@ -125,6 +125,10 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.match(css,/#stockBaseStatus\s*\{[^}]*font:inherit[^}]*color:inherit/,'base status inherits the same font and color as the saved-workbook line');
     assert.match(css,/\.stock-base-option\s*\{[^}]*display:flex/,'replacement details share one horizontal row');
     assert.match(css,/\.stock-base-option-name\s*\{[^}]*white-space:nowrap/,'long product names do not wrap inside a replacement row');
+    assert.match(css,/\.stock-base-option-name\s*\{[^}]*flex:1 1 45%/,'long product names expand into unused width when metadata is short');
+    assert.match(css,/\.stock-base-option\s+small\s*\{[^}]*flex:0 1 auto/,'metadata keeps its natural width and shrinks before needlessly truncating the product name');
+    const appJs=fs.readFileSync('internal/server/web/app.js','utf8');
+    assert.match(appJs,/const STOCK_POPOVER_HIDE_DELAY_MS=1200/,'the replacement popover has a longer, explicit hide delay');
     assert.match(css,/\.tabs-bar-left\s*\{[^}]*flex-wrap:\s*wrap/s,'toolbar controls wrap instead of overlapping at narrow widths');
     assert.match(css,/\.stock-mode-controls\s*\{[^}]*gap:\s*6px/s,'warehouse mode buttons are visually separated');
 

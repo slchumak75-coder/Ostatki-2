@@ -2803,8 +2803,8 @@ body {
 .stock-base-option {display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-width:0;padding:5px 7px;border:1px solid var(--border);border-radius:5px;background:var(--surface-alt);color:var(--text);font:inherit;text-align:left;cursor:pointer;}
 .stock-base-option:hover,.stock-base-option:focus-visible {border-color:var(--primary);background:var(--surface-hover);outline:none;}
 .stock-base-option-best {border-color:color-mix(in srgb,var(--primary) 45%,var(--border));}
-.stock-base-option-name {display:block;flex:0 1 45%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
-.stock-base-option small {display:block;flex:1 1 auto;min-width:0;margin-top:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.stock-base-option-name {display:block;flex:1 1 45%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
+.stock-base-option small {display:block;flex:0 1 auto;min-width:0;margin-top:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .stock-base-empty {margin:8px 0 0;color:var(--text-muted);}
 .name-cell-content {display:flex;align-items:center;gap:4px;min-width:0;width:100%;}
 .name-cell-content .name-edit-input {flex:1 1 auto;width:0;min-width:0;}
