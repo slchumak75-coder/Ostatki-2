@@ -277,12 +277,16 @@ jobs:
             echo "::group::Последние строки Go-тестов"
             tail -n 30 /tmp/internal-tests.log
             echo "::endgroup::"
+            details=$(grep -E '(^--- FAIL:|^FAIL([[:space:]]|$)|_test\.go:[0-9]+:|DATA RACE|fatal error:|^panic:)' /tmp/internal-tests.log | tail -n 8 || true)
+            if [ -z "$details" ]; then
+              details=$(tail -n 8 /tmp/internal-tests.log)
+            fi
             while IFS= read -r line; do
               line=${line//'%'/'%25'}
               line=${line//$'\r'/'%0D'}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Go test failure::${line}"
-            done < <(tail -n 30 /tmp/internal-tests.log)
+            done <<< "$details"
             exit "$status"
           fi
 
