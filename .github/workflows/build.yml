@@ -269,7 +269,22 @@ jobs:
       - name: Автотесты актуальной сборки «Вариант 7»
         run: |
           go vet ./cmd/... ./internal/...
-          go test -v -race ./internal/...
+          if go test -v -race ./internal/... > /tmp/internal-tests.log 2>&1; then
+            cat /tmp/internal-tests.log
+          else
+            status=$?
+            cat /tmp/internal-tests.log
+            echo "::group::Последние строки Go-тестов"
+            tail -n 30 /tmp/internal-tests.log
+            echo "::endgroup::"
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Go test failure::${line}"
+            done < <(tail -n 30 /tmp/internal-tests.log)
+            exit "$status"
+          fi
 
       - name: Проверка фильтров заголовков таблицы
         run: |
