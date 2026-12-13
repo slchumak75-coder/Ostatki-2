@@ -136,6 +136,16 @@
             <span class="field-hint">Показывать 1–50 аналогов; по умолчанию 5</span>
           </div>
 
+          <div class="param-field" title="Настройка ограничивает строки ведомости, сверяемые с базой ТД Комплект. Подсвеченные — позиции после нажатия «Подсветить заказ».">
+            <label for="selStockBaseComparisonScope">Сверка базы ТД Комплект</label>
+            <select id="selStockBaseComparisonScope">
+              <option value="1">1 — Все позиции</option>
+              <option value="2">2 — Только подсвеченные</option>
+              <option value="3">3 — Подсвеченные + остаток 0</option>
+            </select>
+            <span class="field-hint">Для вариантов 2–3 используйте «Подсветить заказ»</span>
+          </div>
+
           <div class="param-field">
             <label for="selSeasonMode">Модель сезонности</label>
             <select id="selSeasonMode">

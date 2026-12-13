@@ -56,6 +56,7 @@
     stockBaseUnavailableRows: new Set(),
     stockBaseReplacements: {},
     stockBaseSuggestionCount: 5,
+    stockBaseComparisonScope: 1,
     stockSimilarityPercent: 80,
     stockSearchMode: 'other',
     // Квадратик «×» по умолчанию выключен (зелёный): подсказки «Другой склад»
@@ -456,6 +457,11 @@
     return Math.max(1,Math.min(50,Math.round(parsed)));
   }
 
+  function normalizeStockBaseComparisonScope(value) {
+    const parsed=Number(value);
+    return parsed===2||parsed===3?parsed:1;
+  }
+
   function abortActiveRequests() {
     for (const ctrl of activeControllers) {
       try { ctrl.abort(); } catch (_) {}
@@ -495,7 +501,7 @@
       if (it.isOverstock) {
         it._ovSearchLC = `${it.name || ''} ${rawSku} ${it.group || ''} ${it.supplier || ''} ${it.warehouse || ''}`.toLowerCase();
       }
-      if (trackStockBaseInputs && isTDKomplektSupplier(it.supplier)) {
+      if (trackStockBaseInputs && isTDKomplektSupplier(it.supplier) && stockBaseRowInComparisonScope(it)) {
         const barcode = normalizeStockBarcode(it.barcode);
         if (barcode) nextStockBaseComparisonInputsByRow.set(Number(it.excelRow), barcode);
       }
@@ -566,16 +572,19 @@
     return Array.isArray(filtered)&&filtered.length===1?normalizeSupName(filtered[0]):'';
   }
   function clearHighlightedOrderRowsOnSupplierChange(){
-    if(state.highlightedOrderRows.size){state.highlightedOrderRows.clear();state.hasUnsavedChanges=true;}
+    if(state.highlightedOrderRows.size){state.highlightedOrderRows.clear();state.hasUnsavedChanges=true;scheduleStockBaseReconciliationForHighlights();}
     hideOrderHint();
     hideWarehouseStock();
   }
   function pruneHighlightedRowsToSelectedSupplier(){
-    const selected=selectedSupplierForHighlight();
-    state.highlightedOrderRows=new Set([...state.highlightedOrderRows].filter(row=>{
+    const selected=selectedSupplierForHighlight(),previous=state.highlightedOrderRows;
+    const next=new Set([...previous].filter(row=>{
       const item=state.rowMap.get(Number(row));
       return Boolean(selected&&item&&normalizeSupName(item.supplier)===selected);
     }).map(Number));
+    const changed=previous.size!==next.size||[...previous].some(row=>!next.has(row));
+    state.highlightedOrderRows=next;
+    if(changed)scheduleStockBaseReconciliationForHighlights();
   }
   // «Подсветить заказ» требует ровно одного выбранного поставщика; складов
   // по-прежнему может быть несколько или все, но чужие поставщики не затрагиваются.
@@ -1350,6 +1359,8 @@
     if(env.historyWorkbookId!==undefined && state.historyWorkbookId!==env.historyWorkbookId){state.historyWorkbookId=env.historyWorkbookId;resetActionHistory();}
  captureNomenclatureRecords();
     if (!env) return;
+    const highlightedRowsBeforeApply=new Set(state.highlightedOrderRows);
+    const stockBaseComparisonScopeBeforeApply=state.stockBaseComparisonScope;
     if(opts.freshNewDb || opts.restoreSaved || !env.report || (state.report && state.report.fileName!==env.report.fileName))exitComparison();
     state.canSaveInPlace = Boolean(env.canSaveInPlace);
     state.desktopMode = Boolean(env.desktopMode);
@@ -1357,6 +1368,7 @@
     state.savedFileName = env.savedFileName || '';
     state.lastSavedAt = env.lastSavedAt || '';
     state.report = env.report || null;
+    if (state.report?.params) state.reportParams = state.report.params;
     state.supplierOriginals = env.supplierOriginals || {};
     state.nameOverrides = env.nameOverrides || {};
     state.stockBaseReplacements = env.stockBaseReplacements || {};
@@ -1535,6 +1547,10 @@
       restoreSavedFields();
       refreshMailSentMarks();
       if(state.stockBaseMode&&state.stockBaseRecords.length&&stockBaseComparisonInputsChanged)scheduleStockBaseReconciliation();
+      if(state.stockBaseMode&&state.stockBaseRecords.length&&(
+        stockBaseComparisonScopeBeforeApply!==state.stockBaseComparisonScope||
+        (state.stockBaseComparisonScope!==1&&(highlightedRowsBeforeApply.size!==state.highlightedOrderRows.size||[...highlightedRowsBeforeApply].some(row=>!state.highlightedOrderRows.has(row))))
+      ))scheduleStockBaseReconciliation(0);
 
       const targetScroll = Number(ui.scrollY) || 0;
       requestAnimationFrame(() => {
@@ -1562,6 +1578,10 @@
     restoreSavedFields();
     refreshMailSentMarks();
     if(state.stockBaseMode&&state.stockBaseRecords.length&&stockBaseComparisonInputsChanged)scheduleStockBaseReconciliation();
+    if(state.stockBaseMode&&state.stockBaseRecords.length&&(
+      stockBaseComparisonScopeBeforeApply!==state.stockBaseComparisonScope||
+      (state.stockBaseComparisonScope!==1&&(highlightedRowsBeforeApply.size!==state.highlightedOrderRows.size||[...highlightedRowsBeforeApply].some(row=>!state.highlightedOrderRows.has(row))))
+    ))scheduleStockBaseReconciliation(0);
   }
 
   function syncParamsControls(rep) {
@@ -1574,6 +1594,8 @@
     el('inpMinSupplier').value = p.minSupplierOrder ?? 50;
     state.stockBaseSuggestionCount=normalizeStockBaseSuggestionCount(p.stockBaseSuggestionCount);
     el('inpStockBaseSuggestionCount').value=state.stockBaseSuggestionCount;
+    state.stockBaseComparisonScope=normalizeStockBaseComparisonScope(p.stockBaseComparisonScope);
+    el('selStockBaseComparisonScope').value=String(state.stockBaseComparisonScope);
     el('selSeasonMode').value = p.seasonMode;
     const rw = String(p.ratingWindowMonths || 6);
     el('selRatingWindow').value = rw;
@@ -2862,6 +2884,16 @@
     const normalized=String(value||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'');
     return normalized.includes('тдкомплект');
   }
+  function stockBaseRowInComparisonScope(item,scope=state.stockBaseComparisonScope){
+    const normalizedScope=normalizeStockBaseComparisonScope(scope);
+    if(normalizedScope===1)return true;
+    const highlighted=state.highlightedOrderRows.has(Number(item?.excelRow));
+    if(normalizedScope===2)return highlighted;
+    return highlighted||Number(item?.closingStock)===0;
+  }
+  function scheduleStockBaseReconciliationForHighlights(){
+    if(state.stockBaseMode&&state.stockBaseRecords.length&&state.stockBaseComparisonScope!==1)scheduleStockBaseReconciliation(0);
+  }
   function normalizeStockBarcode(value){
     return String(value||'').normalize('NFKC').replace(/[\s\u00a0\u200b\ufeff]/gu,'').toUpperCase();
   }
@@ -2899,18 +2931,18 @@
   }
   async function reconcileStockBaseAgainstReport(revision=state.stockBaseReconcileRevision+1){
     state.stockBaseReconcileRevision=revision;
-    const report=state.report,items=report?.items||[];
-    // The answer depends only on the comparison inputs (supplier/barcode/row),
-    // not on unrelated report fields such as order quantities. Callers bump the
-    // revision when those inputs change, so a quantity-only refresh need not
-    // cancel and restart a long scan.
+    const report=state.report,items=report?.items||[],comparisonScope=normalizeStockBaseComparisonScope(state.stockBaseComparisonScope);
+    // The answer depends on supplier/barcode/row plus scope membership
+    // (order highlights and, in scope 3, zero stock), not on unrelated fields
+    // such as order quantities. Callers bump the revision when those inputs
+    // change, so a quantity-only refresh need not restart a long scan.
     const isCurrent=()=>revision===state.stockBaseReconcileRevision;
     const unavailableRows=new Set(),comparisonInputsByRow=new Map(),cache=state.stockBaseMatchCache;
     if(cache.size>20000)cache.clear();
     for(let i=0;i<items.length;i++){
       if(!isCurrent())return false;
       const item=items[i],row=Number(item.excelRow);
-      if(isTDKomplektSupplier(item.supplier)){
+      if(isTDKomplektSupplier(item.supplier)&&stockBaseRowInComparisonScope(item,comparisonScope)){
         const barcode=normalizeStockBarcode(item.barcode);
         if(barcode){
           comparisonInputsByRow.set(row,barcode);
@@ -3441,12 +3473,14 @@
       if (epoch !== state.clientEpoch) return;
       const env = await apiPost('api/orders/fill', { supplier, warehouse, clear: true });
       if (epoch !== state.clientEpoch) return;
+      let highlightedRowsChanged=false;
       for (const it of state.report?.items || []) {
         if (normalizeSupName(it.supplier) !== supplier || (it.warehouse || '') !== warehouse) continue;
         delete state.autoFilledQuantities[it.excelRow];
         state.orderTransferRows.delete(it.excelRow);
-        state.highlightedOrderRows.delete(it.excelRow);
+        if(state.highlightedOrderRows.delete(it.excelRow))highlightedRowsChanged=true;
       }
+      if(highlightedRowsChanged)scheduleStockBaseReconciliationForHighlights();
       for (const key of state.filledOrderScopes) {
         try {
           const pair = JSON.parse(key);
@@ -3669,6 +3703,7 @@
       minSupplierOrder: Number(el('inpMinSupplier').value) || 0,
       packMultiple: Number(el('selPackMultiple').value) || 1,
       stockBaseSuggestionCount: normalizeStockBaseSuggestionCount(el('inpStockBaseSuggestionCount').value),
+      stockBaseComparisonScope: normalizeStockBaseComparisonScope(el('selStockBaseComparisonScope').value),
     };
   }
 
@@ -5143,7 +5178,7 @@
 
     [
       'inpHorizon', 'inpLeadTime', 'inpSafety',
-      'inpBudgetCap', 'inpMinSupplier', 'inpStockBaseSuggestionCount', 'selSeasonMode', 'selRatingWindow',
+      'inpBudgetCap', 'inpMinSupplier', 'inpStockBaseSuggestionCount', 'selStockBaseComparisonScope', 'selSeasonMode', 'selRatingWindow',
       'selPackMultiple', 'selMinDisplay', 'chkOutlierFilter',
       'chkCrostonZ', 'chkAdaptiveSLA', 'chkNormalizeLast', 'chkWriteZeros',
     ].forEach((id) => {
@@ -5154,7 +5189,19 @@
           state.stockBaseSuggestionCount=normalizeStockBaseSuggestionCount(node.value);
           node.value=String(state.stockBaseSuggestionCount);
         }
-        scheduleRecalculate();
+        if(id==='selStockBaseComparisonScope'){
+          state.stockBaseComparisonScope=normalizeStockBaseComparisonScope(node.value);
+          node.value=String(state.stockBaseComparisonScope);
+          state.hasUnsavedChanges=true;
+          if(state.stockBaseMode&&state.stockBaseRecords.length)scheduleStockBaseReconciliation(0);
+        }
+        if(state.report)scheduleRecalculate();
+        else if(id==='selStockBaseComparisonScope'){
+          const params=state.reportParams
+            ? {...state.reportParams,stockBaseComparisonScope:state.stockBaseComparisonScope}
+            : collectParamsFromUI();
+          apiPost('api/params',params).then(()=>{state.reportParams=params;}).catch(err=>showToast(err.message));
+        }
       });
       if (node.tagName === 'INPUT' && node.type !== 'checkbox') {
         node.addEventListener('keydown', (e) => {
@@ -5174,6 +5221,7 @@
         if(!highlightMatches(it,scope.suppliers,scope.warehouses))continue;
         if(isRecommendedRow(it) && !state.staryoRows.has(it.excelRow) && !state.orderTransferRows.has(it.excelRow))state.highlightedOrderRows.add(it.excelRow);else state.highlightedOrderRows.delete(it.excelRow);
       }
+      scheduleStockBaseReconciliationForHighlights();
       state.sortKey='finalOrderQty';state.sortDir='desc';
       refreshExcelTable();
     }
@@ -5194,7 +5242,7 @@
         const scope=highlightScope();
         const rows=state.report.items.filter(it=>highlightMatches(it,scope.suppliers,scope.warehouses));
         if(rows.some(it=>state.highlightedOrderRows.has(it.excelRow))){
-          state.highlightedOrderRows.clear();refreshExcelTable();showToast('Подсветка заказа снята');
+          state.highlightedOrderRows.clear();scheduleStockBaseReconciliationForHighlights();refreshExcelTable();showToast('Подсветка заказа снята');
         }else{
           highlightOrder(scope);showToast('Рекомендации выбранного поставщика подсвечены');
         }
@@ -5330,7 +5378,7 @@
     });
     el('btnResetParams').addEventListener('click', async () => {
       state.planStartDate = '';
-      const env = await apiPost('api/params', {
+      const params = {
         planStartDate: '',
         normalizePartialLast: true,
         horizonDays: 20,
@@ -5350,7 +5398,14 @@
         minSupplierOrder: 50,
         packMultiple: 1,
         stockBaseSuggestionCount: 5,
-      });
+        stockBaseComparisonScope: 1,
+      };
+      const env = await apiPost('api/params', params);
+      state.reportParams = params;
+      if (!env?.report) {
+        state.stockBaseComparisonScope = 1;
+        el('selStockBaseComparisonScope').value = '1';
+      }
       applyEnvelope(env);
       showToast('Восстановлены настройки по умолчанию');
     });
@@ -7228,7 +7283,13 @@
       // Восстановить все настройки программы: почту, пути, журнал заявок.
       try {
         const all = await apiGet('api/settings/load-all');
-        if (all.params) state.reportParams = all.params;
+        if (all.params) {
+          state.reportParams = all.params;
+          if (Object.hasOwn(all.params,'stockBaseComparisonScope')) {
+            state.stockBaseComparisonScope=normalizeStockBaseComparisonScope(all.params.stockBaseComparisonScope);
+            el('selStockBaseComparisonScope').value=String(state.stockBaseComparisonScope);
+          }
+        }
         if (all.mail) state.mailSettings = all.mail;
         if (all.workbookDir !== undefined) state.saveWorkbookDir = all.workbookDir;
         if (all.etalonDir !== undefined) state.saveEtalonDir = all.etalonDir;

@@ -93,6 +93,7 @@ type ForecastParams struct {
 	MinSupplierOrder  float64 `json:"minSupplierOrder"`  // Порог минимального заказа поставщику в руб. (для контроля рентабельности)
 	PackMultiple             int `json:"packMultiple"`             // Минимальная кратность заказа (1 = поштучно)
 	StockBaseSuggestionCount int `json:"stockBaseSuggestionCount"` // Максимум аналогов в подсказке базы (всего вариантов)
+	StockBaseComparisonScope int `json:"stockBaseComparisonScope"` // 1 = все позиции, 2 = подсвеченные, 3 = подсвеченные и с нулевым остатком
 }
 
 // DefaultParams возвращает оптимальные параметры сборки «Вариант 4» по умолчанию.
@@ -119,6 +120,7 @@ func DefaultParams() ForecastParams {
 		MinSupplierOrder:     50.0,
 		PackMultiple:             1,
 		StockBaseSuggestionCount: 5,
+		StockBaseComparisonScope: 1,
 	}
 }
 

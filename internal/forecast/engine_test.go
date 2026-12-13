@@ -25,6 +25,22 @@ func TestStockBaseSuggestionCountDefaultAndNormalization(t *testing.T) {
 	}
 }
 
+func TestStockBaseComparisonScopeDefaultAndNormalization(t *testing.T) {
+	if got := model.DefaultParams().StockBaseComparisonScope; got != 1 {
+		t.Fatalf("default stock-base comparison scope = %d, want 1 (all positions)", got)
+	}
+	for _, test := range []struct {
+		input int
+		want  int
+	}{{0, 1}, {-1, 1}, {1, 1}, {2, 2}, {3, 3}, {4, 1}} {
+		params := model.DefaultParams()
+		params.StockBaseComparisonScope = test.input
+		if got := forecast.NormalizeParams(params).StockBaseComparisonScope; got != test.want {
+			t.Errorf("NormalizeParams(%d) = %d, want %d", test.input, got, test.want)
+		}
+	}
+}
+
 func TestSeasonalForecastRealDatasetVariant4(t *testing.T) {
 	wb, _, err := xlsx.ReadFile(filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx"))
 	if err != nil {

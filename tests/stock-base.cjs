@@ -83,14 +83,14 @@ w.fetch=async(path,options={})=>{
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,indexReportItems,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,indexReportItems,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,scheduleStockBaseReconciliationForHighlights,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,indexReportItems,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
+    const {state,indexReportItems,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,scheduleStockBaseReconciliationForHighlights,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -101,6 +101,18 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.equal(d.getElementById('inpStockBaseSuggestionCount').value,'5','the best-analogs setting defaults to five');
     assert.equal(state.stockBaseSuggestionCount,5);
     assert.equal(collectParamsFromUI().stockBaseSuggestionCount,5,'the default count is included in calculation parameters');
+    const comparisonScopeSelect=d.getElementById('selStockBaseComparisonScope');
+    assert.equal(comparisonScopeSelect.value,'1','the stock-base comparison defaults to all items');
+    assert.equal(state.stockBaseComparisonScope,1);
+    assert.equal(collectParamsFromUI().stockBaseComparisonScope,1,'the comparison scope is included in saved configuration');
+    assert.deepEqual([...comparisonScopeSelect.options].map(option=>option.textContent.trim()),['1 — Все позиции','2 — Только подсвеченные','3 — Подсвеченные + остаток 0'],'configuration offers the three requested comparison scopes');
+    comparisonScopeSelect.value='2';comparisonScopeSelect.dispatchEvent(new w.Event('change',{bubbles:true}));
+    assert.equal(state.stockBaseComparisonScope,2,'changing the configuration updates the active comparison scope');
+    await new Promise(resolve=>setTimeout(resolve,160));
+    assert.equal(report.params.stockBaseComparisonScope,2,'the selected comparison scope is sent to the server for automatic persistence');
+    comparisonScopeSelect.value='1';comparisonScopeSelect.dispatchEvent(new w.Event('change',{bubbles:true}));
+    await new Promise(resolve=>setTimeout(resolve,160));
+    assert.equal(report.params.stockBaseComparisonScope,1,'scope 1 can be restored through the configuration control');
     assert.equal(baseButton.textContent,'База');
     assert.equal(baseButton.previousElementSibling.classList.contains('stock-search-mode-wrap'),true,'the hint button and close control stay grouped together');
     assert.equal(baseButton.previousElementSibling.firstElementChild,otherButton,'«База» sits to the right of the «Другой склад» group');
@@ -146,6 +158,20 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(state.stockBaseUnavailableRows.has(12),'rows with nonzero statement stock are also compared');
     assert.ok(!state.stockBaseUnavailableRows.has(13),'an exact barcode available in the base is accepted');
     assert.ok(state.stockBaseUnavailableRows.has(14),'unhighlighted ТД Комплект rows are included');
+    const originalComparisonScope=state.stockBaseComparisonScope,originalScopeHighlights=new Set(state.highlightedOrderRows);
+    state.highlightedOrderRows=new Set([10,12]);
+    state.stockBaseComparisonScope=2;comparisonScopeSelect.value='2';state.stockBaseMatchCache.clear();
+    assert.equal(await reconcileStockBaseAgainstReport(),true,'highlight-only comparison completes');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[10,12],'scope 2 marks only highlighted ТД Комплект rows');
+    assert.ok(!state.stockBaseMatchCache.has('0460001234567'),'scope 2 skips an unhighlighted zero-stock row');
+    assert.ok(!state.stockBaseMatchCache.has('0460000000014'),'scope 2 skips other unhighlighted rows');
+    assert.ok(state.stockBaseMatchCache.has('0460009990001'),'scope 2 checks the highlighted barcode');
+    state.stockBaseComparisonScope=3;comparisonScopeSelect.value='3';state.stockBaseMatchCache.clear();
+    assert.equal(await reconcileStockBaseAgainstReport(),true,'highlight-plus-zero-stock comparison completes');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[8,10,11,12,14],'scope 3 includes highlighted rows plus unhighlighted zero-stock rows');
+    assert.ok(state.stockBaseMatchCache.has('0460007654321'),'scope 3 also checks an unhighlighted zero-stock row available in the base');
+    state.stockBaseComparisonScope=originalComparisonScope;comparisonScopeSelect.value=String(originalComparisonScope);state.highlightedOrderRows=originalScopeHighlights;
+    assert.equal(await reconcileStockBaseAgainstReport(),true,'the all-items scope is restored');
     const reconciledRows=new Set(state.stockBaseUnavailableRows),reconcileRevision=state.stockBaseReconcileRevision,originalIndexedReport=state.report;
     state.report={...originalIndexedReport,items:originalIndexedReport.items.map(item=>({...item,finalOrderQty:(Number(item.finalOrderQty)||0)+1}))};
     assert.equal(indexReportItems(state.report),false,'order-only report updates do not invalidate barcode availability');
@@ -156,6 +182,9 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     w.setTimeout=(callback,delay)=>{scheduledBaseRefresh={callback,delay};return 7654;};w.clearTimeout=()=>{};
     scheduleStockBaseReconciliation();
     assert.equal(scheduledBaseRefresh.delay,1000,'background comparison is debounced for one second');
+    state.stockBaseComparisonScope=2;scheduleStockBaseReconciliationForHighlights();
+    assert.equal(scheduledBaseRefresh.delay,0,'changes to highlighted rows immediately rescan highlighted-only scope');
+    state.stockBaseComparisonScope=1;
     assert.equal(state.stockBaseReconciling,false,'a quiet background refresh does not flash the toolbar into the busy state');
     assert.equal(d.getElementById('btnStockBaseMode').textContent,'База','the comparison button stays stable while cached rows remain visible');
     assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[...reconciledRows].sort((a,b)=>a-b),'the last completed comparison stays in memory until the refreshed result is ready');

@@ -62,6 +62,9 @@ func NormalizeParams(p model.ForecastParams) model.ForecastParams {
 	if p.StockBaseSuggestionCount > 50 {
 		p.StockBaseSuggestionCount = 50
 	}
+	if p.StockBaseComparisonScope < 1 || p.StockBaseComparisonScope > 3 {
+		p.StockBaseComparisonScope = 1
+	}
 	switch p.SeasonMode {
 	case model.SeasonHybrid, model.SeasonGroupOnly, model.SeasonItemOnly, model.SeasonFlatSimple:
 	default:
