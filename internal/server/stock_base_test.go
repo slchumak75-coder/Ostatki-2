@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/slchumak75-sketch/Ostatki-2/internal/model"
 	"github.com/slchumak75-sketch/Ostatki-2/internal/xlsx"
@@ -259,7 +260,7 @@ func TestStockBaseStatusEndpointTracksUploadedFileAcrossRestart(t *testing.T) {
 	app := New(false)
 	app.SetSaveDir(saveDir)
 	handler := app.Handler()
-	getStatus := func(h http.Handler) (bool, string) {
+	getStatus := func(h http.Handler) (bool, string, string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stock-base/status", nil))
@@ -269,28 +270,38 @@ func TestStockBaseStatusEndpointTracksUploadedFileAcrossRestart(t *testing.T) {
 		var payload struct {
 			Loaded   bool   `json:"loaded"`
 			FileName string `json:"fileName"`
+			SavedAt  string `json:"savedAt"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("decode stock-base status: %v", err)
 		}
-		return payload.Loaded, payload.FileName
+		return payload.Loaded, payload.FileName, payload.SavedAt
 	}
-	if loaded, fileName := getStatus(handler); !loaded || fileName != "Экспорт тд комплект.xlsx" {
-		t.Fatalf("unexpected embedded base status: loaded=%t fileName=%q", loaded, fileName)
+	if loaded, fileName, savedAt := getStatus(handler); !loaded || fileName != "Экспорт тд комплект.xlsx" || savedAt != "" {
+		t.Fatalf("unexpected embedded base status: loaded=%t fileName=%q savedAt=%q", loaded, fileName, savedAt)
 	}
 
 	upload := postStockBaseUpload(t, handler, "База отдела.xlsx", makeStockBaseUploadWorkbook(t))
 	if upload.Code != http.StatusOK {
 		t.Fatalf("upload stock base: %d %s", upload.Code, upload.Body.String())
 	}
-	if loaded, fileName := getStatus(handler); !loaded || fileName != "База отдела.xlsx" {
-		t.Fatalf("unexpected uploaded base status: loaded=%t fileName=%q", loaded, fileName)
+	var uploadResult struct {
+		SavedAt string `json:"savedAt"`
+	}
+	if err := json.Unmarshal(upload.Body.Bytes(), &uploadResult); err != nil {
+		t.Fatalf("decode stock-base upload response: %v", err)
+	}
+	if _, err := time.Parse(time.RFC3339, uploadResult.SavedAt); err != nil {
+		t.Fatalf("upload response has invalid savedAt %q: %v", uploadResult.SavedAt, err)
+	}
+	if loaded, fileName, savedAt := getStatus(handler); !loaded || fileName != "База отдела.xlsx" || savedAt != uploadResult.SavedAt {
+		t.Fatalf("unexpected uploaded base status: loaded=%t fileName=%q savedAt=%q want %q", loaded, fileName, savedAt, uploadResult.SavedAt)
 	}
 
 	restarted := New(false)
 	restarted.SetSaveDir(saveDir)
-	if loaded, fileName := getStatus(restarted.Handler()); !loaded || fileName != "База отдела.xlsx" {
-		t.Fatalf("uploaded base status was not restored: loaded=%t fileName=%q", loaded, fileName)
+	if loaded, fileName, savedAt := getStatus(restarted.Handler()); !loaded || fileName != "База отдела.xlsx" || savedAt != uploadResult.SavedAt {
+		t.Fatalf("uploaded base status was not restored: loaded=%t fileName=%q savedAt=%q want %q", loaded, fileName, savedAt, uploadResult.SavedAt)
 	}
 }
 
@@ -367,6 +378,7 @@ func TestStockBaseUploadFiltersSupplierPersistsAndDrivesReplace(t *testing.T) {
 	var uploadResult struct {
 		FileName string `json:"fileName"`
 		Items    int    `json:"items"`
+		SavedAt  string `json:"savedAt"`
 	}
 	if err := json.Unmarshal(upload.Body.Bytes(), &uploadResult); err != nil {
 		t.Fatalf("decode upload response: %v", err)
@@ -374,9 +386,13 @@ func TestStockBaseUploadFiltersSupplierPersistsAndDrivesReplace(t *testing.T) {
 	if uploadResult.FileName != "База ТД Комплект.xlsx" || uploadResult.Items != 1 {
 		t.Fatalf("unexpected upload response: %+v", uploadResult)
 	}
+	if _, err := time.Parse(time.RFC3339, uploadResult.SavedAt); err != nil {
+		t.Fatalf("upload response has invalid savedAt %q: %v", uploadResult.SavedAt, err)
+	}
 
 	getCatalog := func(h http.Handler) struct {
 		FileName string               `json:"fileName"`
+		SavedAt  string               `json:"savedAt"`
 		Items    []xlsx.StockBaseItem `json:"items"`
 	} {
 		t.Helper()
@@ -387,6 +403,7 @@ func TestStockBaseUploadFiltersSupplierPersistsAndDrivesReplace(t *testing.T) {
 		}
 		var payload struct {
 			FileName string               `json:"fileName"`
+			SavedAt  string               `json:"savedAt"`
 			Items    []xlsx.StockBaseItem `json:"items"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
@@ -395,8 +412,8 @@ func TestStockBaseUploadFiltersSupplierPersistsAndDrivesReplace(t *testing.T) {
 		return payload
 	}
 	catalog := getCatalog(handler)
-	if catalog.FileName != uploadResult.FileName || len(catalog.Items) != 1 || catalog.Items[0].ID != 2 || catalog.Items[0].VendorCode != "TDK-1" {
-		t.Fatalf("uploaded base was not filtered to ТД Комплект: %+v", catalog)
+	if catalog.FileName != uploadResult.FileName || catalog.SavedAt != uploadResult.SavedAt || len(catalog.Items) != 1 || catalog.Items[0].ID != 2 || catalog.Items[0].VendorCode != "TDK-1" {
+		t.Fatalf("uploaded base was not filtered to ТД Комплект or lost its save date: %+v", catalog)
 	}
 
 	// A rejected upload must not replace the valid saved catalog.

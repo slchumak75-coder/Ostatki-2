@@ -54,6 +54,7 @@ type AppServer struct {
 	stockBaseMu             sync.RWMutex
 	stockBaseItems          []xlsx.StockBaseItem
 	stockBaseFileName       string
+	stockBaseSavedAt        string
 	stockBaseCatalogLoaded  bool
 	epoch                   atomic.Uint64
 	historyWorkbookID       atomic.Uint64

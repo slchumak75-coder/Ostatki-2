@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/slchumak75-sketch/Ostatki-2/internal/forecast"
 	"github.com/slchumak75-sketch/Ostatki-2/internal/model"
@@ -35,6 +36,7 @@ var stockBaseCache struct {
 
 type stockBaseFileMetadata struct {
 	FileName string `json:"fileName"`
+	SavedAt  string `json:"savedAt,omitempty"`
 }
 
 type stockBaseSubstitution struct {
@@ -94,6 +96,23 @@ func stockBaseDisplayFileName(value string) string {
 	return name
 }
 
+func readStockBaseFileMetadata(metadataPath string, fileInfo os.FileInfo) (fileName, savedAt string) {
+	fileName = "Загруженная база.xlsx"
+	if metadataRaw, err := os.ReadFile(metadataPath); err == nil {
+		var metadata stockBaseFileMetadata
+		if json.Unmarshal(metadataRaw, &metadata) == nil {
+			if strings.TrimSpace(metadata.FileName) != "" {
+				fileName = stockBaseDisplayFileName(metadata.FileName)
+			}
+			savedAt = strings.TrimSpace(metadata.SavedAt)
+		}
+	}
+	if savedAt == "" && fileInfo != nil {
+		savedAt = fileInfo.ModTime().Format(time.RFC3339)
+	}
+	return fileName, savedAt
+}
+
 func writeStockBaseFileAtomically(path string, raw []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -119,43 +138,45 @@ func writeStockBaseFileAtomically(path string, raw []byte) error {
 	return os.Rename(tmpPath, path)
 }
 
-func (s *AppServer) storeUploadedStockBase(raw []byte, fileName string, items []xlsx.StockBaseItem) error {
+func (s *AppServer) storeUploadedStockBase(raw []byte, fileName string, items []xlsx.StockBaseItem) (string, error) {
 	s.stockBaseMu.Lock()
 	defer s.stockBaseMu.Unlock()
 
 	filePath, metadataPath, err := s.stockBaseStoragePaths()
 	if err != nil {
-		return err
+		return "", err
 	}
-	metadata, err := json.Marshal(stockBaseFileMetadata{FileName: fileName})
+	savedAt := time.Now().Format(time.RFC3339)
+	metadata, err := json.Marshal(stockBaseFileMetadata{FileName: fileName, SavedAt: savedAt})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err = writeStockBaseFileAtomically(filePath, raw); err != nil {
-		return fmt.Errorf("не удалось сохранить загруженную базу: %w", err)
+		return "", fmt.Errorf("не удалось сохранить загруженную базу: %w", err)
 	}
 	if err = writeStockBaseFileAtomically(metadataPath, metadata); err != nil {
-		return fmt.Errorf("не удалось сохранить имя загруженной базы: %w", err)
+		return "", fmt.Errorf("не удалось сохранить имя загруженной базы: %w", err)
 	}
 	s.stockBaseItems = cloneStockBaseItems(items)
 	s.stockBaseFileName = fileName
+	s.stockBaseSavedAt = savedAt
 	s.stockBaseCatalogLoaded = true
-	return nil
+	return savedAt, nil
 }
 
-func (s *AppServer) stockBaseCatalogSnapshot() ([]xlsx.StockBaseItem, string, error) {
+func (s *AppServer) stockBaseCatalogSnapshot() ([]xlsx.StockBaseItem, string, string, error) {
 	s.stockBaseMu.RLock()
 	if s.stockBaseCatalogLoaded {
-		items, fileName := cloneStockBaseItems(s.stockBaseItems), s.stockBaseFileName
+		items, fileName, savedAt := cloneStockBaseItems(s.stockBaseItems), s.stockBaseFileName, s.stockBaseSavedAt
 		s.stockBaseMu.RUnlock()
-		return items, fileName, nil
+		return items, fileName, savedAt, nil
 	}
 	s.stockBaseMu.RUnlock()
 
 	s.stockBaseMu.Lock()
 	defer s.stockBaseMu.Unlock()
 	if s.stockBaseCatalogLoaded {
-		return cloneStockBaseItems(s.stockBaseItems), s.stockBaseFileName, nil
+		return cloneStockBaseItems(s.stockBaseItems), s.stockBaseFileName, s.stockBaseSavedAt, nil
 	}
 
 	filePath, metadataPath, pathErr := s.stockBaseStoragePaths()
@@ -164,45 +185,56 @@ func (s *AppServer) stockBaseCatalogSnapshot() ([]xlsx.StockBaseItem, string, er
 		if readErr == nil {
 			items, parseErr := xlsx.ParseStockBaseBytes(raw)
 			if parseErr != nil {
-				return nil, "", fmt.Errorf("не удалось прочитать сохранённую базу товаров: %w", parseErr)
+				return nil, "", "", fmt.Errorf("не удалось прочитать сохранённую базу товаров: %w", parseErr)
 			}
-			fileName := "Загруженная база.xlsx"
-			if metadataRaw, metaErr := os.ReadFile(metadataPath); metaErr == nil {
-				var metadata stockBaseFileMetadata
-				if json.Unmarshal(metadataRaw, &metadata) == nil && strings.TrimSpace(metadata.FileName) != "" {
-					fileName = stockBaseDisplayFileName(metadata.FileName)
-				}
-			}
+			fileInfo, _ := os.Stat(filePath)
+			fileName, savedAt := readStockBaseFileMetadata(metadataPath, fileInfo)
 			s.stockBaseItems = items
 			s.stockBaseFileName = fileName
+			s.stockBaseSavedAt = savedAt
 			s.stockBaseCatalogLoaded = true
-			return cloneStockBaseItems(items), fileName, nil
+			return cloneStockBaseItems(items), fileName, savedAt, nil
 		}
 		if !os.IsNotExist(readErr) {
-			return nil, "", fmt.Errorf("не удалось прочитать сохранённую базу товаров: %w", readErr)
+			return nil, "", "", fmt.Errorf("не удалось прочитать сохранённую базу товаров: %w", readErr)
 		}
 	}
 
 	items, err := loadStockBaseCatalog()
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	s.stockBaseItems = cloneStockBaseItems(items)
 	s.stockBaseFileName = "Экспорт тд комплект.xlsx"
+	s.stockBaseSavedAt = ""
 	s.stockBaseCatalogLoaded = true
-	return cloneStockBaseItems(items), s.stockBaseFileName, nil
+	return cloneStockBaseItems(items), s.stockBaseFileName, s.stockBaseSavedAt, nil
 }
 
-func (s *AppServer) stockBaseStatusSnapshot() (bool, string, error) {
+func (s *AppServer) stockBaseStatusSnapshot() (bool, string, string, error) {
 	s.stockBaseMu.RLock()
 	if s.stockBaseCatalogLoaded {
 		loaded := len(s.stockBaseItems) > 0
-		fileName := s.stockBaseFileName
+		fileName, savedAt := s.stockBaseFileName, s.stockBaseSavedAt
 		s.stockBaseMu.RUnlock()
 		if loaded && strings.TrimSpace(fileName) == "" {
 			fileName = "Экспорт тд комплект.xlsx"
 		}
-		return loaded, fileName, nil
+		if loaded && savedAt == "" {
+			if filePath, metadataPath, err := s.stockBaseStoragePaths(); err == nil {
+				if info, statErr := os.Stat(filePath); statErr == nil && !info.IsDir() && info.Size() > 0 {
+					_, savedAt = readStockBaseFileMetadata(metadataPath, info)
+					if savedAt != "" {
+						s.stockBaseMu.Lock()
+						if s.stockBaseCatalogLoaded && s.stockBaseSavedAt == "" {
+							s.stockBaseSavedAt = savedAt
+						}
+						s.stockBaseMu.Unlock()
+					}
+				}
+			}
+		}
+		return loaded, fileName, savedAt, nil
 	}
 	s.stockBaseMu.RUnlock()
 
@@ -211,26 +243,20 @@ func (s *AppServer) stockBaseStatusSnapshot() (bool, string, error) {
 		info, statErr := os.Stat(filePath)
 		if statErr == nil {
 			if info.IsDir() || info.Size() == 0 {
-				return false, "", nil
+				return false, "", "", nil
 			}
-			fileName := "Загруженная база.xlsx"
-			if metadataRaw, readErr := os.ReadFile(metadataPath); readErr == nil {
-				var metadata stockBaseFileMetadata
-				if json.Unmarshal(metadataRaw, &metadata) == nil && strings.TrimSpace(metadata.FileName) != "" {
-					fileName = stockBaseDisplayFileName(metadata.FileName)
-				}
-			}
-			return true, fileName, nil
+			fileName, savedAt := readStockBaseFileMetadata(metadataPath, info)
+			return true, fileName, savedAt, nil
 		}
 		if !os.IsNotExist(statErr) {
-			return false, "", fmt.Errorf("не удалось проверить сохранённую базу товаров: %w", statErr)
+			return false, "", "", fmt.Errorf("не удалось проверить сохранённую базу товаров: %w", statErr)
 		}
 	}
 
 	if raw, err := embeddedStockBase.ReadFile("data/Экспорт тд комплект.xlsx"); err == nil {
-		return len(raw) > 0, "Экспорт тд комплект.xlsx", nil
+		return len(raw) > 0, "Экспорт тд комплект.xlsx", "", nil
 	} else {
-		return false, "", fmt.Errorf("не удалось прочитать встроенную базу товаров: %w", err)
+		return false, "", "", fmt.Errorf("не удалось прочитать встроенную базу товаров: %w", err)
 	}
 }
 
@@ -240,12 +266,12 @@ func (s *AppServer) handleStockBaseStatus(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.touchHeartbeat()
-	loaded, fileName, err := s.stockBaseStatusSnapshot()
+	loaded, fileName, savedAt, err := s.stockBaseStatusSnapshot()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"loaded": loaded, "fileName": fileName})
+	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"loaded": loaded, "fileName": fileName, "savedAt": savedAt})
 }
 
 func (s *AppServer) handleStockBaseCatalog(w http.ResponseWriter, r *http.Request) {
@@ -254,12 +280,12 @@ func (s *AppServer) handleStockBaseCatalog(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.touchHeartbeat()
-	items, fileName, err := s.stockBaseCatalogSnapshot()
+	items, fileName, savedAt, err := s.stockBaseCatalogSnapshot()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"items": items, "fileName": fileName})
+	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"items": items, "fileName": fileName, "savedAt": savedAt})
 }
 
 func (s *AppServer) handleStockBaseUpload(w http.ResponseWriter, r *http.Request) {
@@ -309,11 +335,12 @@ func (s *AppServer) handleStockBaseUpload(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "не удалось разобрать XLSX базы: "+err.Error())
 		return
 	}
-	if err = s.storeUploadedStockBase(raw, fileName, items); err != nil {
+	savedAt, err := s.storeUploadedStockBase(raw, fileName, items)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"fileName": fileName, "items": len(items)})
+	writeJSONForRequest(w, r, http.StatusOK, map[string]any{"fileName": fileName, "items": len(items), "savedAt": savedAt})
 }
 
 func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +358,7 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "неверная строка ведомости или базы")
 		return
 	}
-	catalog, _, err := s.stockBaseCatalogSnapshot()
+	catalog, _, _, err := s.stockBaseCatalogSnapshot()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

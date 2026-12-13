@@ -42,6 +42,8 @@ const items=[
 ];
 const report={fileName:'Тест.xlsx',items,periods:[],params:{},warehouses:[],groups:[],suppliers:[],totalItems:items.length,overstockItemsCount:0};
 let activeCatalogFileName='previous-base.xlsx';
+let activeCatalogSavedAt='2026-12-08T14:30:00Z';
+const formattedBaseDate=()=>new Date(activeCatalogSavedAt).toLocaleString('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const catalog=[
   {id:1,name:'Кабель медный силовой 3х2,5',vendorCode:'001',barcode:'0460001234567',priceWholesale:10,warehouseAll:'0',available:false},
   {id:2,name:'Кабель медный силовой 3x2.5',vendorCode:'000-ALT',barcode:'0460007654321',priceWholesale:13.4,warehouseAll:'3',available:true},
@@ -56,19 +58,20 @@ const catalog=[
 ];
 w.fetch=async(path,options={})=>{
   calls.push({path,options});
-  if(path==='api/stock-base/status')return {ok:true,json:async()=>({loaded:true,fileName:activeCatalogFileName})};
-  if(path==='api/stock-base/catalog')return {ok:true,json:async()=>({items:catalog,fileName:activeCatalogFileName})};
+  if(path==='api/stock-base/status')return {ok:true,json:async()=>({loaded:true,fileName:activeCatalogFileName,savedAt:activeCatalogSavedAt})};
+  if(path==='api/stock-base/catalog')return {ok:true,json:async()=>({items:catalog,fileName:activeCatalogFileName,savedAt:activeCatalogSavedAt})};
   if(path==='api/stock-base/upload'){
     assert.equal(options.method,'POST');
     assert.ok(options.body instanceof w.FormData,'base upload uses browser multipart form data');
     activeCatalogFileName=options.body.get('file').name;
-    return {ok:true,json:async()=>({items:catalog.length,fileName:activeCatalogFileName})};
+    activeCatalogSavedAt='2026-12-08T14:31:00Z';
+    return {ok:true,json:async()=>({items:catalog.length,fileName:activeCatalogFileName,savedAt:activeCatalogSavedAt})};
   }
   if(path==='api/stock-base/replace'){
-    const request=JSON.parse(options.body);
-    assert.deepEqual(request,{excelRow:8,catalogId:2});
-    const updated={...report,items:report.items.map(item=>item.excelRow===8?{...item,name:catalog[1].name,sku:catalog[1].vendorCode,barcode:catalog[1].barcode,purchasePrice:catalog[1].priceWholesale}:item)};
-    return {ok:true,json:async()=>({report:updated,stockBaseReplacements:{8:true}})};
+    const request=JSON.parse(options.body),replacement=catalog.find(item=>item.id===request.catalogId);
+    assert.ok(replacement,`catalog item ${request.catalogId} exists`);
+    const updated={...report,items:report.items.map(item=>item.excelRow===request.excelRow?{...item,name:replacement.name,sku:replacement.vendorCode,barcode:replacement.barcode,purchasePrice:replacement.priceWholesale}:item)};
+    return {ok:true,json:async()=>({report:updated,stockBaseReplacements:{[request.excelRow]:true}})};
   }
   if(path==='api/params'){
     const params=JSON.parse(options.body);
@@ -80,14 +83,14 @@ w.fetch=async(path,options={})=>{
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,reconcileStockBaseAgainstReport,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
+    const {state,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -106,19 +109,22 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.match(uploadButton.title,/previous-base\.xlsx/,'the loaded base filename is available in the button tooltip');
     const baseStatus=d.getElementById('stockBaseStatus');
     assert.equal(baseStatus.previousElementSibling.id,'safetyStatus','the separate base status follows the saved-reference status');
-    assert.equal(baseStatus.textContent,'База сохранена');
+    assert.equal(baseStatus.textContent,`База сохранена • ${formattedBaseDate()}`,'the saved base status includes its persisted date');
     assert.ok(baseStatus.classList.contains('stock-base-status-saved'));
     assert.equal(uploadButton.classList.contains('stock-base-loaded'),false,'the upload button no longer carries the loaded state');
     state.stockBaseUploading=true;syncStockSearchControls();
     assert.equal(uploadButton.textContent,'Загрузить базу','the upload label remains constant while the file is transferring');
     assert.equal(baseStatus.textContent,'Загрузка базы…','transfer progress is shown in the separate header status');
     state.stockBaseUploading=false;syncStockSearchControls();
-    assert.equal(baseStatus.textContent,'База сохранена');
+    assert.equal(baseStatus.textContent,`База сохранена • ${formattedBaseDate()}`);
     const modeControls=d.querySelector('.stock-mode-controls');
     assert.ok(modeControls,'warehouse mode controls remain a shared semantic group');
     assert.equal(d.querySelector('.stock-mode-switch'),null,'the old joined mode switch is removed');
     assert.equal(d.getElementById('stockBaseFileInput').accept.includes('.xlsx'),true);
     const css=fs.readFileSync('internal/server/web/styles.css','utf8');
+    assert.match(css,/#stockBaseStatus\s*\{[^}]*font:inherit[^}]*color:inherit/,'base status inherits the same font and color as the saved-workbook line');
+    assert.match(css,/\.stock-base-option\s*\{[^}]*display:flex/,'replacement details share one horizontal row');
+    assert.match(css,/\.stock-base-option-name\s*\{[^}]*white-space:nowrap/,'long product names do not wrap inside a replacement row');
     assert.match(css,/\.tabs-bar-left\s*\{[^}]*flex-wrap:\s*wrap/s,'toolbar controls wrap instead of overlapping at narrow widths');
     assert.match(css,/\.stock-mode-controls\s*\{[^}]*gap:\s*6px/s,'warehouse mode buttons are visually separated');
 
@@ -169,7 +175,8 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(pop.classList.contains('hidden'),'another supplier does not open the base popup');
     d.querySelector('#tableBody [data-stock-row="11"] [data-edit-name="11"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'hovering a red unavailable row always opens the base popup');
-    assert.equal(pop.dataset.placement,'left','base suggestions appear left of the nomenclature, like warehouse suggestions');
+    assert.equal(pop.dataset.placement,'below','base suggestions open below the red nomenclature when there is room');
+    assert.ok(Number.parseFloat(pop.style.width)>=800,'the base popup uses the wider layout for one-line product details');
     assert.match(pop.textContent,/штрихкод 0460001111111 не найден в базе/i,'without an exact base barcode match, the report name is not used to guess analogues');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0);
     const defaultNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
@@ -264,9 +271,13 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(!pop.classList.contains('hidden'),'the barcode row opens its matching stock-base suggestions');
     assert.ok(pop.textContent.includes(screwCatalog[0].name),'the popup shows the matched base item as the comparison source');
     assert.ok(!pop.textContent.includes(screwQuery.name),'the report description is not used as the comparison query');
-    assert.equal(pop.dataset.placement,'left');
+    assert.equal(pop.dataset.placement,'below');
+    assert.ok(Number.parseFloat(pop.style.width)>=800);
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,4);
     for(const barcode of ['4810992026478','4810992026690','4810992026195','4810992026584'])assert.ok(pop.textContent.includes(barcode),`the popup contains analogue barcode ${barcode}`);
+    screwAnchor.getBoundingClientRect=()=>({left:500,right:720,top:690,bottom:714,width:220,height:24});
+    showStockBasePopover(screwAnchor);
+    assert.equal(pop.dataset.placement,'above','the popup flips above the red row when there is not enough room below');
     screwAnchor.remove();state.rowMap.delete(21);state.stockBaseUnavailableRows.delete(21);pop.classList.add('hidden');pop.setAttribute('aria-hidden','true');
     prepareStockBaseCatalog(catalog);
     state.stockSimilarityPercent=originalSimilarityPercent;
@@ -331,6 +342,16 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     baseButton.click();
     assert.equal(state.stockBaseMode,false);
     assert.ok(!d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'));
+    const checkedNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
+    checkedNameInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
+    assert.ok(!pop.classList.contains('hidden'),'hovering a checked replacement still opens its alternatives after comparison mode is switched off');
+    assert.match(pop.textContent,/Подобрать другой товар/,'the checked row offers an explicit way to choose another analogue');
+    const anotherChoice=pop.querySelector('[data-stock-base-product]');
+    assert.ok(anotherChoice,'alternative selection remains available from the checked nomenclature');
+    const anotherChoiceId=Number(anotherChoice.dataset.stockBaseProduct);
+    await replaceWithStockBaseProduct(8,anotherChoiceId,anotherChoice);
+    assert.equal(calls.filter(call=>call.path==='api/stock-base/replace').length,2,'a checked item can be replaced again without re-enabling comparison mode');
+    assert.equal(state.rowMap.get(8).barcode,catalog.find(item=>item.id===anotherChoiceId).barcode);
 
     prepareStockBaseCatalog(catalog.map(item=>({...item,barcode:''})));
     await toggleStockBaseMode();
@@ -344,10 +365,11 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(uploadCall,'selecting a custom base reaches the upload endpoint');
     assert.equal(uploadCall.options.body.get('file').name,'custom.xlsx');
     assert.equal(state.stockBaseFileName,'custom.xlsx');
+    assert.equal(state.stockBaseSavedAt,activeCatalogSavedAt,'upload response carries the saved base date into UI state');
     assert.equal(state.stockBaseRecords.length,0,'the previous client-side catalog is discarded after upload');
     assert.match(d.getElementById('toast').textContent,/custom\.xlsx.*ТД Комплект/);
     assert.equal(uploadButton.textContent,'Загрузить базу','successful upload does not replace the button label');
-    assert.equal(baseStatus.textContent,'База сохранена','upload confirmation stays visible outside the menu item');
+    assert.equal(baseStatus.textContent,`База сохранена • ${formattedBaseDate()}`,'upload confirmation includes its date outside the menu item');
     assert.match(uploadButton.title,/custom\.xlsx/);
 
     await toggleStockBaseMode();
