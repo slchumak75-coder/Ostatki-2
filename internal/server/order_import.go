@@ -10,11 +10,10 @@ import (
 	"github.com/slchumak75-sketch/Ostatki-2/internal/xlsx"
 )
 
-// handleImportOrder — «Загрузить заказ» (батч-36): принимает файл заказа
-// (выгрузка «Заказ поставщику»), сопоставляет строки с текущей ведомостью
-// (артикул + склад, при пустом артикуле — наименование + склад; названия
-// складов из выгрузки переводятся во внутренние) и перезаписывает значения
-// столбца «Заказ» как ручной ввод.
+// handleImportOrder — «Загрузить заказ»: сопоставляет строки файла с текущей
+// ведомостью (артикул + склад, либо наименование + склад) и перезаписывает
+// количества. Для стандартного имени файла «склад, поставщик, дата.xlsx»
+// также назначает извлечённого поставщика всем сопоставленным строкам.
 func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "требуется метод POST")
@@ -25,7 +24,7 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "ошибка чтения формы: "+err.Error())
 		return
 	}
-	file, _, err := r.FormFile("file")
+	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "не передан файл заказа: "+err.Error())
 		return
@@ -41,6 +40,7 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	supplierFromFilename, _ := xlsx.SupplierFromOrderFilename(header.Filename)
 
 	s.mu.Lock()
 	if s.wb == nil {
@@ -54,10 +54,12 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 	type idKey struct{ wh, id string }
 	bySKU := make(map[idKey]int, len(s.wb.Items))
 	byName := make(map[idKey][]int, len(s.wb.Items))
+	byRow := make(map[int]int, len(s.wb.Items))
 	norm := func(v string) string {
 		return strings.ToLower(strings.Join(strings.Fields(v), " "))
 	}
-	for _, it := range s.wb.Items {
+	for index, it := range s.wb.Items {
+		byRow[it.ExcelRow] = index
 		wh := norm(it.Warehouse)
 		if sku := norm(it.SKU); sku != "" {
 			bySKU[idKey{wh, sku}] = it.ExcelRow
@@ -68,7 +70,7 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	applied, cleared := 0, 0
+	applied, cleared, supplierApplied, supplierChanged := 0, 0, 0, 0
 	var unmatched []string
 	seenRow := make(map[int]bool)
 	for _, row := range rows {
@@ -95,6 +97,12 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seenRow[target] = true
+		if supplierFromFilename != "" {
+			supplierApplied++
+			if index, ok := byRow[target]; ok && s.setSupplierOverrideLocked(target, index, supplierFromFilename) {
+				supplierChanged++
+			}
+		}
 		if row.Qty > 0 {
 			s.overrides[target] = row.Qty
 			applied++
@@ -105,11 +113,22 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 			delete(s.overrides, target)
 		}
 	}
-	if applied > 0 || cleared > 0 {
+	if applied > 0 || cleared > 0 || supplierChanged > 0 {
 		s.dirtySinceSave = true
 	}
 
+	importResult := &importSummary{
+		Applied:          applied,
+		Cleared:          cleared,
+		Unmatched:        unmatched,
+		Total:            len(rows),
+		SupplierFromFile: supplierFromFilename,
+		SupplierRows:     supplierApplied,
+		SupplierChanged:  supplierChanged,
+	}
 	wb := s.wb
+	workbookSnapshot := *wb
+	workbookSnapshot.Items = append(wb.Items[:0:0], wb.Items...)
 	params := s.params
 	excludedRows := s.orderExclusionsLocked(wb)
 	overridesCopy := make(map[int]int, len(s.overrides))
@@ -118,18 +137,18 @@ func (s *AppServer) handleImportOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
-	rep := forecast.CalculateExplicit(wb, params, overridesCopy, excludedRows)
+	rep := forecast.CalculateExplicit(&workbookSnapshot, params, overridesCopy, excludedRows)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.epoch.Load() != startEpoch || s.wb == nil {
 		env := s.buildStateEnvelopeLocked()
-		env.ImportSummary = &importSummary{Applied: applied, Cleared: cleared, Unmatched: unmatched, Total: len(rows)}
+		env.ImportSummary = importResult
 		writeJSONForRequest(w, r, http.StatusOK, env)
 		return
 	}
 	s.report = rep
 	env := s.buildStateEnvelopeLocked()
-	env.ImportSummary = &importSummary{Applied: applied, Cleared: cleared, Unmatched: unmatched, Total: len(rows)}
+	env.ImportSummary = importResult
 	writeJSONForRequest(w, r, http.StatusOK, env)
 }

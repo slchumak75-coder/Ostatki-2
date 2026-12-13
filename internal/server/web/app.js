@@ -5254,6 +5254,12 @@
         const sum = result.importSummary || {};
         let msg = `Заказ загружен: применено ${sum.applied ?? 0}`;
         if (sum.cleared) msg += `, обнулено ${sum.cleared}`;
+        if (sum.supplierFromFile) {
+          msg += `; поставщик из имени файла «${sum.supplierFromFile}» назначен сопоставленным строкам: ${sum.supplierRows ?? 0}`;
+          if (sum.supplierChanged) msg += ` (изменён у ${sum.supplierChanged})`;
+        } else {
+          msg += '; поставщик по имени файла не распознан — замена не выполнялась';
+        }
         if (sum.unmatched?.length) msg += `, не сопоставлено ${sum.unmatched.length}${sum.total ? ` из ${sum.total}` : ''}`;
         if (sum.unmatched?.length) msg += `. Не сопоставлено: ${sum.unmatched.slice(0, 3).join('; ')}${sum.unmatched.length > 3 ? '…' : ''}`;
         showToast(msg);

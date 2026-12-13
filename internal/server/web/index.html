@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Заказ — Вариант 7.69 • Управление закупками • Рейтинг • SBA</title>
+  <title>Заказ — Вариант 7.70 • Управление закупками • Рейтинг • SBA</title>
   <link rel="icon" type="image/png" href="app-icon.png?v=8" />
   <link rel="stylesheet" href="styles.css?v=4.42" />
 </head>
@@ -32,7 +32,7 @@
         <div class="brand-title-row">
           <h1>Заказ</h1>
           <span class="brand-date" id="brandCurrentDate" title="Текущая дата"></span>
-          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.69</span>
+          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.70</span>
           <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span><span id="stockBaseStatus" role="status" aria-live="polite"></span></span>
         </div>
       </div>
@@ -50,7 +50,7 @@
         <div id="loadMenu" class="header-dropdown hidden" role="menu" aria-labelledby="btnLoadMenu">
           <button class="btn btn-beige" id="btnUpload" type="button" role="menuitem" title="Открыть новый файл ведомости (.xlsx)">Загрузить новую ведомость</button>
           <button class="btn btn-beige" id="btnLoadSavedDb" type="button" role="menuitem" title="Загрузить ранее сохранённую ведомость со всем её текущим состоянием">Загрузить сохранённую ведомость</button>
-          <button type="button" class="btn btn-beige" id="btnImportOrder" role="menuitem" title="Загрузить сохранённый файл заказа и перезаписать значения в столбце «Заказ» текущей ведомости">Загрузить заказ</button>
+          <button type="button" class="btn btn-beige" id="btnImportOrder" role="menuitem" title="Загрузить заказ: количества обновятся, а поставщик из стандартного имени файла будет назначен сопоставленным строкам">Загрузить заказ</button>
           <button type="button" class="btn btn-beige" id="btnLoadEtalon" role="menuitem">Загрузить шаблон</button>
           <button type="button" class="btn btn-beige stock-base-upload" id="btnUploadStockBase" role="menuitem" title="Загрузить XLSX-базу товаров поставщика ТД Комплект">Загрузить базу</button>
           <button class="btn btn-beige" id="btnClearDatabase" type="button" role="menuitem" title="Очистить загруженную ведомость">Очистить ведомость</button>
@@ -876,7 +876,7 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="charts.js?v=20"></script>
-  <script src="app.js?v=5.81"></script>
+  <script src="app.js?v=5.82"></script>
   <script src="toolbar-layout.js?v=5"></script>
 </body>
 </html>

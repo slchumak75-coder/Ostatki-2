@@ -18,6 +18,43 @@ type supplierOverrideRequest struct {
 	Supplier string `json:"supplier"` // пусто = вернуть исходного поставщика строки
 }
 
+// setSupplierOverrideLocked assigns a supplier while keeping the row's
+// original value available for the UI and action-history undo. Caller holds s.mu.
+func (s *AppServer) setSupplierOverrideLocked(excelRow, index int, supplier string) bool {
+	if s.wb == nil || index < 0 || index >= len(s.wb.Items) {
+		return false
+	}
+	supplier = strings.TrimSpace(supplier)
+	current := s.wb.Items[index].Supplier
+	if supplier == "" {
+		original, tracked := s.supplierOriginals[excelRow]
+		if !tracked {
+			return false
+		}
+		s.wb.Items[index].Supplier = original
+		delete(s.supplierOriginals, excelRow)
+		return true
+	}
+	if supplier == current {
+		return false
+	}
+	original, tracked := s.supplierOriginals[excelRow]
+	if !tracked {
+		original = current
+	}
+	if supplier == original {
+		s.wb.Items[index].Supplier = original
+		delete(s.supplierOriginals, excelRow)
+	} else {
+		if s.supplierOriginals == nil {
+			s.supplierOriginals = make(map[int]string)
+		}
+		s.supplierOriginals[excelRow] = original
+		s.wb.Items[index].Supplier = supplier
+	}
+	return true
+}
+
 func (s *AppServer) handleSupplierOverride(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "требуется метод POST")
@@ -49,32 +86,7 @@ func (s *AppServer) handleSupplierOverride(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "неверная строка ведомости")
 		return
 	}
-	changed := false
-	if req.Supplier == "" {
-		// Возврат исходного поставщика строки.
-		if original, tracked := s.supplierOriginals[req.ExcelRow]; tracked {
-			s.wb.Items[idx].Supplier = original
-			delete(s.supplierOriginals, req.ExcelRow)
-			changed = true
-		}
-	} else if req.Supplier != s.wb.Items[idx].Supplier {
-		original, tracked := s.supplierOriginals[req.ExcelRow]
-		if !tracked {
-			original = s.wb.Items[idx].Supplier
-		}
-		if req.Supplier == original {
-			// Возврат к исходному поставщику через выбор из списка.
-			s.wb.Items[idx].Supplier = original
-			delete(s.supplierOriginals, req.ExcelRow)
-		} else {
-			if s.supplierOriginals == nil {
-				s.supplierOriginals = make(map[int]string)
-			}
-			s.supplierOriginals[req.ExcelRow] = original
-			s.wb.Items[idx].Supplier = req.Supplier
-		}
-		changed = true
-	}
+	changed := s.setSupplierOverrideLocked(req.ExcelRow, idx, req.Supplier)
 	if !changed {
 		env := s.buildStateEnvelopeLocked()
 		s.mu.Unlock()

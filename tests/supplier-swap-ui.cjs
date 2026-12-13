@@ -11,9 +11,9 @@ const report={fileName:'Тест.xlsx',items:[mk(8,'X','Товар Икс',5),mk
 w.fetch=async(path,options={})=>{calls.push({path,body:options.body});
  if(path==='api/properties')return {ok:true,json:async()=>({properties:{},etalonLoaded:false})};
  if(path==='api/import/order'){
-   const env={historyWorkbookId:2,report:{...report,items:[mk(8,'X','Товар Икс',5),mk(9,'Y','Товар Игрек',3,'Второй')]}};
+   const env={historyWorkbookId:2,supplierOriginals:{8:'Первый'},report:{...report,items:[mk(8,'X','Товар Икс',5,'Ома'),mk(9,'Y','Товар Игрек',3,'Второй')]}};
    env.report.items[0].finalOrderQty=25;
-   return {ok:true,json:async()=>({...env,importSummary:{applied:1,total:1}})};
+   return {ok:true,json:async()=>({...env,importSummary:{applied:1,total:1,supplierFromFile:'Ома',supplierRows:1,supplierChanged:1}})};
  }
  return {ok:true,json:async()=>({report})};};
 w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();','  window.__s={state}; bootstrap();'));
@@ -50,6 +50,10 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
  assert.equal(sent.length,1,'Файл заказа отправлен на api/import/order');
  assert.ok(sent[0].body instanceof w.FormData,'Файл передаётся как multipart');
  assert.equal(state.report.items[0].finalOrderQty,25,'Значения ячеек заполнены из заказа (state применён из корня ответа)');
+ assert.equal(state.report.items[0].supplier,'Ома','Поставщик из имени файла применяется к сопоставленной строке');
+ assert.equal(state.supplierOriginals[8],'Первый','Исходный поставщик сохранён для отмены подмены');
+ assert.match(d.getElementById('toast').textContent,/поставщик из имени файла «Ома» назначен сопоставленным строкам: 1/,'Итог импорта сообщает поставщика из имени файла');
+ assert.match(d.getElementById('toast').textContent,/изменён у 1/,'Итог импорта сообщает число заменённых поставщиков');
  // 5. Тосты не накрывают строки таблицы.
  assert.match(fs.readFileSync('internal/server/web/styles.css','utf8'),/\.toast \{[^}]*top: 52px/s,'Тост поднят под верхнюю плашку');
  console.log('SUPPLIER-SWAP-UI + ORDER-IMPORT(b37): OK');process.exit(0);

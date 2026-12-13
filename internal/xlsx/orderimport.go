@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // OrderImportRow — строка загруженного файла заказа (батч-36).
@@ -29,6 +30,38 @@ func InternalWarehouseName(display string) string {
 		}
 	}
 	return d
+}
+
+// SupplierFromOrderFilename extracts the supplier from the application's
+// standard order filename: "warehouse, supplier, DD.MM.YYYY.xlsx".
+// Arbitrary filenames and the "supplier not specified" placeholder do not
+// trigger a supplier substitution.
+func SupplierFromOrderFilename(filename string) (string, bool) {
+	name := strings.TrimSpace(strings.ReplaceAll(filename, `\`, "/"))
+	if slash := strings.LastIndex(name, "/"); slash >= 0 {
+		name = name[slash+1:]
+	}
+	if len(name) < len(".xlsx") || !strings.EqualFold(name[len(name)-len(".xlsx"):], ".xlsx") {
+		return "", false
+	}
+	stem := strings.TrimSpace(name[:len(name)-len(".xlsx")])
+	dateComma := strings.LastIndex(stem, ",")
+	if dateComma < 0 {
+		return "", false
+	}
+	if _, err := time.Parse("02.01.2006", strings.TrimSpace(stem[dateComma+1:])); err != nil {
+		return "", false
+	}
+	prefix := strings.TrimSpace(stem[:dateComma])
+	separator := strings.Index(prefix, ",")
+	if separator < 0 || strings.TrimSpace(prefix[:separator]) == "" {
+		return "", false
+	}
+	supplier := strings.TrimSpace(prefix[separator+1:])
+	if supplier == "" || strings.EqualFold(supplier, "Поставщик не указан") || strings.EqualFold(supplier, "(Поставщик не указан)") {
+		return "", false
+	}
+	return supplier, true
 }
 
 // ParseOrderImportBytes разбирает файл заказа (выгрузка «Заказ поставщику» и

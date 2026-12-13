@@ -112,10 +112,13 @@ type stateEnvelope struct {
 
 // importSummary — итог загрузки заказа в ведомость (батч-36).
 type importSummary struct {
-	Applied   int      `json:"applied"`
-	Cleared   int      `json:"cleared"`
-	Unmatched []string `json:"unmatched,omitempty"`
-	Total     int      `json:"total"`
+	Applied          int      `json:"applied"`
+	Cleared          int      `json:"cleared"`
+	Unmatched        []string `json:"unmatched,omitempty"`
+	Total            int      `json:"total"`
+	SupplierFromFile string   `json:"supplierFromFile,omitempty"`
+	SupplierRows     int      `json:"supplierRows,omitempty"`
+	SupplierChanged  int      `json:"supplierChanged,omitempty"`
 }
 
 // New создаёт новый экземпляр AppServer.
