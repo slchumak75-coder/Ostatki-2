@@ -6,12 +6,12 @@ const report={fileName:'Тест.xlsx',items,periods:[],params:{},warehouses:[],
 w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();','  window.__similar={state,collectUIState,applyEnvelope,stockNameSignature,stockNameScore,setWorkingMark:(row,value)=>{const it=state.rowMap.get(row);nomenclatureProperties[propertyKey(it)]=value;}};bootstrap();'));
 const tick=()=>new Promise(r=>setTimeout(r,50));
 (async()=>{try{
- await tick();assert.equal(d.querySelector('[data-tab="liquidity"]'),null);assert.equal(d.querySelector('#view-liquidity'),null);assert.equal(d.querySelector('[data-tab="analytics"]').nextElementSibling.querySelector('input').id,'stockSimilarityPercent');
+ await tick();assert.equal(d.querySelector('[data-tab="liquidity"]'),null);assert.equal(d.querySelector('#view-liquidity'),null);assert.equal(d.querySelector('[data-tab="analytics"]').parentElement.id,'analysisTabs');assert.equal(d.querySelector('.tabs-bar-left input').id,'stockSimilarityPercent');
  const {state,collectUIState,applyEnvelope,stockNameSignature,stockNameScore}=w.__similar;const percent=d.getElementById('stockSimilarityPercent'),toggle=d.getElementById('btnStockSearchMode'),pop=d.getElementById('warehouseStockPopover');
  // Квадратик «×» по умолчанию зелёный: подсказки выключены, включаем для сценариев ниже.
  assert.equal(state.stockHintsDisabled,true,'Stock hints must start disabled (green square)');
  assert.ok(d.getElementById('btnStockSearchMode').disabled,'Mode button is disabled while hints are off');
- assert.ok(d.querySelector('.stock-mode-switch').classList.contains('stock-hints-disabled'),'Square renders green by default');
+ assert.ok(d.querySelector('.stock-mode-controls').classList.contains('stock-hints-disabled'),'Square renders green by default');
  const hintsCss=fs.readFileSync('internal/server/web/styles.css','utf8');assert.ok(hintsCss.includes('background:#c0857d;'),'Hints square red is muted (batch-54)');assert.ok(hintsCss.includes('.stock-hints-disabled > .stock-hints-close {background:#7fa08b;'),'Hints square green is muted (batch-54)');assert.ok(!hintsCss.includes('#c62828')&&!hintsCss.includes('#2e7d32'),'Bright hints colours removed');
  d.getElementById('btnStockHintsOff').click();
  assert.equal(state.stockHintsDisabled,false);
@@ -49,6 +49,10 @@ const tick=()=>new Promise(r=>setTimeout(r,50));
  assert.equal(toggle.disabled,true);toggle.click();assert.equal(state.stockHintsDisabled,true);assert.equal(state.stockSearchMode,mode);hover();assert.ok(pop.classList.contains('hidden'));
  off.click();assert.equal(toggle.disabled,false);assert.equal(state.stockHintsDisabled,false);assert.equal(state.stockSearchMode,mode);hover();assert.ok(!pop.classList.contains('hidden'));
  for(const tab of ['table','suppliers','charts','analytics'])assert.ok(d.querySelector(`[data-tab="${tab}"]`).classList.contains('tab-beige'));
+ const chartsTab=d.querySelector('[data-tab="charts"]'),analyticsTab=d.querySelector('[data-tab="analytics"]');
+ chartsTab.click();assert.equal(state.activeTab,'charts');assert.equal(chartsTab.getAttribute('aria-selected'),'true');
+ analyticsTab.click();assert.equal(state.activeTab,'analytics');assert.equal(analyticsTab.getAttribute('aria-selected'),'true');assert.equal(chartsTab.getAttribute('aria-selected'),'false');
+ d.querySelector('[data-tab="table"]').click();assert.equal(state.activeTab,'table','moving chart controls to the header preserves tab navigation');
  const liveAnchor=d.querySelector('[data-stock-row="8"]');
  liveAnchor.click();
  liveAnchor.dispatchEvent(new w.MouseEvent('mouseout',{bubbles:true,relatedTarget:d.body}));

@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Заказ — Вариант 7.63 • Управление закупками • Рейтинг • SBA</title>
+  <title>Заказ — Вариант 7.64 • Управление закупками • Рейтинг • SBA</title>
   <link rel="icon" type="image/png" href="app-icon.png?v=8" />
-  <link rel="stylesheet" href="styles.css?v=4.34" />
+  <link rel="stylesheet" href="styles.css?v=4.35" />
 </head>
 <body>
   <div id="dropOverlay" class="drop-overlay hidden">
@@ -32,8 +32,8 @@
         <div class="brand-title-row">
           <h1>Заказ</h1>
           <span class="brand-date" id="brandCurrentDate" title="Текущая дата"></span>
-          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.63</span>
-          <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span></span>
+          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.64</span>
+          <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span><span id="stockBaseStatus" role="status" aria-live="polite"></span></span>
         </div>
       </div>
 
@@ -53,10 +53,8 @@
           <button type="button" class="btn btn-beige" id="btnImportOrder" role="menuitem" title="Загрузить сохранённый файл заказа и перезаписать значения в столбце «Заказ» текущей ведомости">Загрузить заказ</button>
           <button type="button" class="btn btn-beige" id="btnLoadEtalon" role="menuitem">Загрузить шаблон</button>
           <button type="button" class="btn btn-beige stock-base-upload" id="btnUploadStockBase" role="menuitem" title="Загрузить XLSX-базу товаров поставщика ТД Комплект">Загрузить базу</button>
+          <button class="btn btn-beige" id="btnClearDatabase" type="button" role="menuitem" title="Очистить загруженную ведомость">Очистить ведомость</button>
         </div>
-        <button class="btn btn-beige" id="btnClearDatabase" type="button" title="Очистить загруженную ведомость">
-          Очистить ведомость
-        </button>
         <button class="btn btn-secondary hidden" id="btnSaveInPlace" title="Записать столбец 8 прямо в исходный файл на диске">
           Сохранить в файл
         </button>
@@ -80,6 +78,10 @@
           <button type="button" class="btn btn-beige" id="btnUpdateApp" role="menuitem" title="Обновить программу по присланному файлу новой версии">Обновление</button>
           <button type="button" class="btn btn-beige" id="btnConfigurePanel" role="menuitem" aria-expanded="false" aria-controls="paramsPanel" title="Показать или скрыть режим планирования">Конфигурация</button>
         </div>
+        <nav class="topbar-tab-actions" id="analysisTabs" role="tablist" aria-label="Графики и аналитика">
+          <button type="button" class="btn btn-beige tab-btn tab-beige" id="btnTab_charts" data-tab="charts" role="tab" aria-controls="view-charts" aria-selected="false">Графики</button>
+          <button type="button" class="btn btn-beige tab-btn tab-beige" id="btnTab_analytics" data-tab="analytics" role="tab" aria-controls="view-analytics" aria-selected="false">Аналитика</button>
+        </nav>
       </div>
     </header>
 
@@ -203,10 +205,8 @@
           <button class="tab-btn tab-beige" data-tab="suppliers" role="tab">
             Заказ <span class="tab-counter" id="cntTabSuppliers">0</span>
           </button>
-          <button class="tab-btn tab-beige" data-tab="charts" role="tab">Графики</button>
-          <button class="tab-btn tab-beige" data-tab="analytics" role="tab">Аналитика</button>
           <label class="stock-match-control btn-beige" for="stockSimilarityPercent">Совпадение, % <input id="stockSimilarityPercent" type="text" inputmode="numeric" pattern="[0-9]*" value="80" title="Порог сходства названий. Сверка базы — только по названию, совпадения показываются строго выше порога; сходство не гарантирует взаимозаменяемость" /><span class="sim-arrows"><i class="sim-arrow sim-arrow-up" data-sim-step="1" role="button" tabindex="-1" aria-label="Увеличить процент совпадения"></i><i class="sim-arrow sim-arrow-down" data-sim-step="-1" role="button" tabindex="-1" aria-label="Уменьшить процент совпадения"></i></span></label>
-          <span class="stock-mode-switch" role="group" aria-label="Режим подсказок и сверки номенклатуры"><button type="button" class="btn btn-beige" id="btnStockSearchMode" aria-pressed="false" title="Показать совпадения на других складах">Другой склад</button><button type="button" class="btn btn-beige" id="btnStockBaseMode" aria-pressed="false" title="Сверить ведомость с загруженной базой товаров ТД Комплект">База</button><button type="button" class="stock-hints-close" id="btnStockHintsOff" title="Отключить подсказки" aria-label="Отключить подсказки" aria-pressed="false">×</button></span>
+          <span class="stock-mode-controls" role="group" aria-label="Режим подсказок и сверки номенклатуры"><button type="button" class="btn btn-beige" id="btnStockSearchMode" aria-pressed="false" title="Показать совпадения на других складах">Другой склад</button><button type="button" class="btn btn-beige" id="btnStockBaseMode" aria-pressed="false" title="Сверить ведомость с загруженной базой товаров ТД Комплект">База</button><button type="button" class="stock-hints-close" id="btnStockHintsOff" title="Отключить подсказки" aria-label="Отключить подсказки" aria-pressed="false">×</button></span>
         </div>
         <div class="tabs-order-summary">
           <div class="current-supplier-card" id="currentSupplierCard"><span id="currentSupplierName">Поставщик не выбран</span><strong id="currentSupplierSum">0,00 руб.</strong></div>
@@ -870,7 +870,7 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="charts.js?v=20"></script>
-  <script src="app.js?v=5.69"></script>
-  <script src="toolbar-layout.js?v=3"></script>
+  <script src="app.js?v=5.70"></script>
+  <script src="toolbar-layout.js?v=4"></script>
 </body>
 </html>

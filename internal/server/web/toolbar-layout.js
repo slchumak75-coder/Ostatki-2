@@ -3,14 +3,18 @@
   if(!panel)return;
   const params=document.getElementById('paramsPanel');
   const tabs=document.querySelector('.tabs-bar-left');
+  const topbarTabs=panel.querySelector('.topbar-tab-actions');
   const tabUnits=[...(tabs?.children||[])];
-  for(const unit of tabUnits)if(!unit.id)unit.id=unit.dataset.tab?`btnTab_${unit.dataset.tab}`:unit.classList.contains('stock-mode-switch')?'btnStockModeControl':'btnStockMatchControl';
-  const allButtons=[...panel.querySelectorAll(':scope > button'),...(params?.querySelectorAll('button')||[]),...tabUnits];
+  const topbarTabUnits=[...(topbarTabs?.children||[])];
+  for(const unit of [...tabUnits,...topbarTabUnits])if(!unit.id)unit.id=unit.dataset.tab?`btnTab_${unit.dataset.tab}`:unit.classList.contains('stock-mode-controls')?'btnStockModeControl':'btnStockMatchControl';
+  const allButtons=[...panel.querySelectorAll(':scope > button'),...topbarTabUnits,...(params?.querySelectorAll('button')||[]),...tabUnits];
   for(const button of allButtons)if(!button.id)button.id=`btnPreset_${button.dataset.preset}`;
   const groups=new Map([['topbar',panel]]);
+  if(topbarTabs)groups.set('topbar-analysis',topbarTabs);
   for(const button of allButtons)if(button.parentElement!==panel && button.parentElement!==tabs && ![...groups.values()].includes(button.parentElement))groups.set(`params-${groups.size}`,button.parentElement);
   if(tabs)groups.set('statement',tabs);
   const initialParent=new Map(allButtons.map(button=>[button.id,button.parentElement]));
+  const topbarTabIds=new Set(['btnTab_charts','btnTab_analytics']);
   const fixedWidthIds=new Set(['btnStockMatchControl','btnStockModeControl']);
   const buttons=()=>[...groups.values()].flatMap(group=>[...group.children].filter(node=>allButtons.includes(node)));
   const hosts=[panel,...(params?[params]:[]),...(tabs?[tabs]:[])];
@@ -24,14 +28,13 @@
     const byId=new Map(buttons().map(b=>[b.id,b]));
     for(const id of layout.order||[])if(byId.has(id)){
       const entry=Object.entries(layout.groups||{}).find(([,ids])=>Array.isArray(ids)&&ids.includes(id));
-      const parent=id==='btnUploadStockBase'?groups.get('topbar'):entry&&groups.get(entry[0])||initialParent.get(id);
+      const parent=topbarTabIds.has(id)?groups.get('topbar-analysis'):id==='btnUploadStockBase'?groups.get('topbar'):entry&&groups.get(entry[0])||initialParent.get(id);
       parent.append(byId.get(id));
     }
     for(const [id,b] of byId){
       const minWidth=id==='btnUploadStockBase'?132:40,width=layout.widths?.[id];
-      // The match field and its adjoining mode buttons are one compact control
-      // group. Old saved widths could clip or overlap their labels; keep their
-      // natural width regardless of pre-existing toolbar preferences.
+      // Keep the match field and warehouse mode controls at natural width.
+      // Older saved widths could clip or overlap their labels.
       b.style.width=!fixedWidthIds.has(id)&&Number.isFinite(width)&&width>=minWidth&&width<=1200?`${clampWidth(width)}px`:'';
       b.classList.toggle('toolbar-custom-width',Boolean(b.style.width));
     }
@@ -64,7 +67,7 @@
     if(!gesture)return;e.preventDefault();
     if(gesture.resize){gesture.button.style.width=`${clampWidth(gesture.width+e.clientX-gesture.x)}px`;gesture.button.classList.add('toolbar-custom-width');}
     else{
-      const target=buttons().find(b=>{if(b===gesture.button || (tabs?.contains(b)!==tabs?.contains(gesture.button)) || (panel.contains(b)!==panel.contains(gesture.button)))return false;const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;});
+      const target=buttons().find(b=>{if(b===gesture.button || (tabs?.contains(b)!==tabs?.contains(gesture.button)) || (panel.contains(b)!==panel.contains(gesture.button)) || (topbarTabs?.contains(b)!==topbarTabs?.contains(gesture.button)))return false;const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;});
       if(target){const rect=target.getBoundingClientRect();target.parentElement.insertBefore(gesture.button,e.clientX<rect.left+rect.width/2?target:target.nextSibling);}
     }
     overlays();

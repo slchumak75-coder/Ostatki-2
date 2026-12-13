@@ -1,12 +1,13 @@
 const {JSDOM}=require('jsdom');const fs=require('fs'),assert=require('node:assert/strict');
 const dom=new JSDOM(fs.readFileSync('internal/server/web/index.html','utf8'),{url:'http://app.test',runScripts:'outside-only'}),w=dom.window,d=w.document,saves=[];
 w.ResizeObserver=class{observe(){}};
-w.fetch=async(url,options)=>{if(options){saves.push(JSON.parse(options.body));return {ok:true};}return {ok:true,json:async()=>({order:['btnHighlightOrder','btnToggleAdvanced','btnImportOrder','btnUploadStockBase'],groups:{topbar:['btnHighlightOrder','btnToggleAdvanced','btnImportOrder','btnUploadStockBase'],statement:['btnStockMatchControl']},widths:{btnHighlightOrder:180,btnImportOrder:180,btnUploadStockBase:80,btnStockMatchControl:40,btnStockModeControl:40}})};};
+w.fetch=async(url,options)=>{if(options){saves.push(JSON.parse(options.body));return {ok:true};}return {ok:true,json:async()=>({order:['btnTab_charts','btnTab_analytics','btnHighlightOrder','btnToggleAdvanced','btnImportOrder','btnUploadStockBase'],groups:{topbar:['btnHighlightOrder','btnToggleAdvanced','btnImportOrder','btnUploadStockBase'],statement:['btnStockMatchControl','btnTab_charts','btnTab_analytics']},widths:{btnHighlightOrder:180,btnImportOrder:180,btnUploadStockBase:80,btnStockMatchControl:40,btnStockModeControl:40}})};};
 const tick=()=>new Promise(r=>setTimeout(r,5));
 (async()=>{try{
  w.eval(fs.readFileSync('internal/server/web/toolbar-layout.js','utf8'));await tick();
- const panel=d.querySelector('.topbar-actions'),fill=d.getElementById('btnHighlightOrder'),baseUpload=d.getElementById('btnUploadStockBase'),matchControl=d.querySelector('.stock-match-control'),modeControl=d.querySelector('.stock-mode-switch');
+ const panel=d.querySelector('.topbar-actions'),fill=d.getElementById('btnHighlightOrder'),baseUpload=d.getElementById('btnUploadStockBase'),matchControl=d.querySelector('.stock-match-control'),modeControl=d.querySelector('.stock-mode-controls');
  const buttons=()=>[...panel.children].filter(node=>node.tagName==='BUTTON');
+ assert.deepEqual([...d.querySelectorAll('#analysisTabs > .tab-btn')].map(b=>b.id),['btnTab_charts','btnTab_analytics'],'Legacy saved layouts cannot pull Charts and Analytics back into the statement tab row');
  assert.deepEqual(buttons().slice(-2).map(b=>b.id),['btnHighlightOrder','btnToggleAdvanced'],'Legacy toolbar order applies to visible top-bar buttons');
  assert.equal(fill.style.width,'180px');assert.equal(fill.style.height,'');
  assert.equal(d.getElementById('btnImportOrder').parentElement.id,'loadMenu','Load actions stay grouped in their dropdown');
@@ -19,7 +20,7 @@ const tick=()=>new Promise(r=>setTimeout(r,5));
  panel.dispatchEvent(new w.MouseEvent('contextmenu',{bubbles:true,clientX:30,clientY:50}));d.querySelector('.toolbar-layout-menu button').click();
  assert.ok(!d.querySelector('.toolbar-edit-layer').classList.contains('hidden'));const cover=d.querySelector(`[data-button-id="${fill.id}"]`),handle=cover.querySelector('.toolbar-width-handle');
  handle.dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true,button:0,clientX:100,clientY:40}));const layer=d.querySelector('.toolbar-edit-layer');layer.dispatchEvent(new w.MouseEvent('pointermove',{bubbles:true,clientX:150,clientY:400}));layer.dispatchEvent(new w.MouseEvent('pointerup',{bubbles:true}));await tick();assert.equal(fill.style.width,'230px');assert.equal(fill.style.height,'','Vertical pointer motion must never change height');assert.equal(saves.at(-1).widths.btnHighlightOrder,230);
- const current=d.querySelector(`[data-button-id="${fill.id}"]`);current.dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true,button:0,clientX:100}));layer.dispatchEvent(new w.MouseEvent('pointermove',{bubbles:true,clientX:2,clientY:35}));layer.dispatchEvent(new w.MouseEvent('pointerup',{bubbles:true}));await tick();assert.equal(buttons()[0],fill);assert.equal(saves.at(-1).order[0],fill.id);
+ const current=d.querySelector(`[data-button-id="${fill.id}"]`);current.dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true,button:0,clientX:100}));layer.dispatchEvent(new w.MouseEvent('pointermove',{bubbles:true,clientX:2,clientY:35}));layer.dispatchEvent(new w.MouseEvent('pointerup',{bubbles:true}));await tick();assert.equal(buttons()[0],fill);assert.equal(saves.at(-1).order[0],fill.id);assert.deepEqual(saves.at(-1).groups['topbar-analysis'],['btnTab_charts','btnTab_analytics'],'analysis tabs persist as a separate fixed top-bar group');
  const params=d.getElementById('paramsPanel');params.classList.remove('hidden');
  const preset=d.querySelector('.preset-chip[data-preset="short"]');assert.ok(preset.id.startsWith('btnPreset_'),'Configuration chips remain layout-editable');
  preset.getBoundingClientRect=()=>({left:0,right:65,top:100,bottom:127,width:65,height:27});

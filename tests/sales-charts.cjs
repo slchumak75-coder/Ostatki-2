@@ -88,11 +88,14 @@ change('chartFrom','0');change('chartTo','2');
 assert.equal(d.querySelectorAll('#chartsContent path').length,2,'Full period restores both suppliers');
 const supData=w.SalesCharts.aggregate(rep,'monthlySuppliers','',0,2);
 assert.equal(supData.total,130);assert.equal(supData.rows[0].values.get('S1'),10);
-// Аналитика тенденций — отдельная вкладка справа от «Графики»; таблица всегда в рублях.
-const tabsBar=[...d.querySelectorAll('.tab-btn')].map(b=>b.dataset.tab);
-assert.deepEqual(tabsBar,['table','suppliers','charts','analytics'],'Tab row: ведомость, заказ, графики, аналитика');
+// «Графики» и «Аналитика» находятся в верхней панели; таблица тенденций всегда в рублях.
+const tabsBar=[...d.querySelectorAll('.tabs-bar-left > .tab-btn')].map(b=>b.dataset.tab);
+assert.deepEqual(tabsBar,['table','suppliers'],'Statement row retains only ведомость and заказ');
+const analysisTabs=[...d.querySelectorAll('#analysisTabs > .tab-btn')].map(b=>b.dataset.tab);
+assert.deepEqual(analysisTabs,['charts','analytics'],'Charts and Analytics are grouped in the upper toolbar');
 const anTab=d.querySelector('.tab-btn[data-tab="analytics"]');
-assert.equal(anTab.previousElementSibling.dataset.tab,'charts','Analytics tab sits right after Charts');
+assert.equal(anTab.previousElementSibling.dataset.tab,'charts','Analytics button sits right after Charts');
+assert.equal(d.querySelector('[data-tab="charts"]').parentElement.id,'analysisTabs','Charts are moved to the topbar');
 assert.ok(!d.querySelector('.tab-btn[data-tab="overstock"]'),'Overstock tab removed from the row');
 const ovBtn=d.getElementById('btnOverstockTab');
 assert.ok(ovBtn&&ovBtn.textContent.includes('Неликвиды')&&d.getElementById('btnConfigurePanel').parentElement===ovBtn.parentElement,'Overstock button lives next to Configure');

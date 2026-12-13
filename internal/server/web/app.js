@@ -38,6 +38,7 @@
     stockBaseReconciling: false,
     stockBaseReconcileRevision: 0,
     stockBaseLoaded: false,
+    stockBaseStatusError: '',
     stockBaseRevision: 0,
     stockBaseFileName: '',
     stockBaseRecords: [],
@@ -1100,12 +1101,19 @@
       else showToast('Настройки сохранены: поля таблиц, почта, параметры «Конфигурации», пути, журнал');
     }
 
+  function syncTabButtons(tabName) {
+    document.querySelectorAll('.tab-btn[data-tab]').forEach(button=>{
+      const selected=button.dataset.tab===tabName;
+      button.classList.toggle('active',selected);
+      if(button.getAttribute('role')==='tab')button.setAttribute('aria-selected',String(selected));
+    });
+  }
   function switchTabUI(tabName) {
     const nextTab = ['table', 'suppliers', 'overstock', 'charts', 'analytics'].includes(tabName) ? tabName : 'table';
     state.activeTab = nextTab;
     if(nextTab === 'charts') window.SalesCharts?.update(state.report);
     if(nextTab === 'analytics') window.SalesCharts?.renderAnalytics?.();
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === nextTab));
+    syncTabButtons(nextTab);
     document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('active', v.id === `view-${nextTab}`));
     if (nextTab === 'table') requestAnimationFrame(() => { snapTableViewportToRows(); syncTableOrderScrollbar(); });
     if(nextTab==='suppliers' && state.pendingSuppliersRender && state.report){state.pendingSuppliersRender=false;renderSuppliersView(state.report);}
@@ -2900,14 +2908,25 @@
     pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
     positionWarehouseStockPopover(anchor,pop);
   }
+  function renderStockBaseStatus(){
+    const target=el('stockBaseStatus');if(!target)return;
+    const loading=state.stockBaseUploading||state.stockBaseLoading;
+    const failed=!loading&&Boolean(state.stockBaseStatusError);
+    target.textContent=loading?'Загрузка базы…':failed?'Ошибка загрузки базы':state.stockBaseLoaded?'База сохранена':'';
+    target.classList.toggle('stock-base-status-loading',loading);
+    target.classList.toggle('stock-base-status-error',failed);
+    target.classList.toggle('stock-base-status-saved',!loading&&!failed&&state.stockBaseLoaded);
+    target.title=state.stockBaseStatusError||(state.stockBaseLoaded?`База «${state.stockBaseFileName||'Экспорт тд комплект.xlsx'}» сохранена`:'');
+  }
   function syncStockSearchControls(){
     el('stockSimilarityPercent').value=String(state.stockSimilarityPercent);
     const button=el('btnStockSearchMode'),same=state.stockSearchMode==='similar',baseButton=el('btnStockBaseMode');
     const off=el('btnStockHintsOff');off.setAttribute('aria-pressed',String(state.stockHintsDisabled));off.title=state.stockHintsDisabled?'Включить подсказки':'Отключить подсказки';off.setAttribute('aria-label',off.title);
     const busy=state.stockBaseLoading||state.stockBaseUploading||state.stockBaseReconciling;
     button.disabled=state.stockHintsDisabled||state.stockBaseMode||busy;
-    button.parentElement.classList.toggle('stock-hints-disabled',state.stockHintsDisabled);
-    button.parentElement.classList.toggle('stock-base-active',state.stockBaseMode);
+    const modeControls=button.closest('.stock-mode-controls');
+    modeControls?.classList.toggle('stock-hints-disabled',state.stockHintsDisabled);
+    modeControls?.classList.toggle('stock-base-active',state.stockBaseMode);
     button.textContent=same?'Похожий товар':'Другой склад';button.setAttribute('aria-pressed',String(same));
     button.title=state.stockBaseMode?'Отключено на время сверки с базой товаров':state.stockHintsDisabled?'Подсказки отключены. Для включения нажмите зелёный квадратик справа.':same?'Похожие товары на текущем складе. Нажмите для поиска на других складах.':'Такой же или похожий товар на других складах. Нажмите для поиска на текущем складе.';
     baseButton.disabled=busy;
@@ -2918,9 +2937,9 @@
     baseButton.title=state.stockBaseReconciling?'Идёт сверка номенклатуры; интерфейс остаётся доступным':state.stockBaseLoading?'Загрузка базы товаров':state.stockBaseMode?`Отключить сверку с базой «${baseName}»`:`Сверить ведомость с базой «${baseName}» поставщика ТД Комплект`;
     const uploadButton=el('btnUploadStockBase');
     uploadButton.disabled=busy;
-    uploadButton.textContent=state.stockBaseUploading?'Загрузка…':state.stockBaseLoaded?'База загружена':'Загрузить базу';
-    uploadButton.classList.toggle('stock-base-loaded',state.stockBaseLoaded&&!state.stockBaseUploading);
-    uploadButton.title=state.stockBaseLoaded?`База «${baseName}» загружена. Нажмите, чтобы загрузить другую XLSX-базу ТД Комплект`:'Загрузить XLSX-базу товаров поставщика ТД Комплект';
+    uploadButton.textContent='Загрузить базу';
+    uploadButton.title=state.stockBaseLoaded?`База «${baseName}» сохранена. Нажмите, чтобы загрузить другую XLSX-базу ТД Комплект`:'Загрузить XLSX-базу товаров поставщика ТД Комплект';
+    renderStockBaseStatus();
   }
   function refreshStockBasePresentation(){
     const anchor=state.filteredItems.length?captureTableAnchor():null;
@@ -2934,6 +2953,7 @@
       cancelStockBaseReconciliation();state.stockBaseMode=false;hideWarehouseStock();syncStockSearchControls();refreshStockBasePresentation();return;
     }
     if(!state.report){showToast('Сначала загрузите ведомость для сверки с базой');return;}
+    state.stockBaseStatusError='';
     state.stockBaseLoading=true;syncStockSearchControls();
     try{
       if(!state.stockBaseRecords.length){
@@ -2949,7 +2969,7 @@
       if(!completed)return;
       refreshStockBasePresentation();
       showToast(`Сверка ТД Комплект завершена: ${state.stockBaseUnavailableRows.size} позиций без наличия в базе`);
-    }catch(err){showToast(`Не удалось сверить с базой: ${err.message}`);}
+    }catch(err){if(!state.stockBaseLoaded)state.stockBaseStatusError=err.message||'Ошибка загрузки';showToast(`Не удалось сверить с базой: ${err.message}`);}
     finally{state.stockBaseLoading=false;syncStockSearchControls();}
   }
   async function uploadStockBaseFile(file){
@@ -2960,20 +2980,21 @@
     if(button.disabled)return;
     const wasBaseMode=state.stockBaseMode;
     const form=new FormData();form.append('file',file,fileName);
+    state.stockBaseStatusError='';
     state.stockBaseUploading=true;syncStockSearchControls();
     try{
       const response=await fetch('api/stock-base/upload',{method:'POST',headers:{Accept:'application/json'},cache:'no-store',body:form});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||`Ошибка HTTP ${response.status}`);
       state.stockBaseFileName=String(result.fileName||fileName);
-      state.stockBaseLoaded=true;state.stockBaseRevision++;
+      state.stockBaseLoaded=true;state.stockBaseStatusError='';state.stockBaseRevision++;
       cancelStockBaseReconciliation();
       state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseMatchCache.clear();
       state.stockBaseUnavailableRows.clear();hideWarehouseStock();
       if(wasBaseMode){state.stockBaseMode=false;syncStockSearchControls();refreshStockBasePresentation();}
       if(wasBaseMode&&state.report)await toggleStockBaseMode();
       showToast(`База «${state.stockBaseFileName}» загружена: ${Number(result.items)||0} позиций поставщика ТД Комплект`);
-    }catch(err){showToast(`Не удалось загрузить базу: ${err.message}`);}
+    }catch(err){state.stockBaseStatusError=err.message||'Ошибка загрузки';showToast(`Не удалось загрузить базу: ${err.message}`);}
     finally{state.stockBaseUploading=false;syncStockSearchControls();}
   }
   async function replaceWithStockBaseProduct(excelRow,catalogId,button){
@@ -4608,7 +4629,7 @@
         if(state.report)renderKPIs(state.report);
         if(state.activeTab === 'charts') window.SalesCharts?.update(state.report);
         if(state.activeTab === 'analytics') window.SalesCharts?.renderAnalytics?.();
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        syncTabButtons(state.activeTab);
         document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('active', v.id === `view-${state.activeTab}`));
       });
     });
@@ -4663,7 +4684,7 @@
     function closeClearConfirm() {
       if (clearConfirmBusy) return;
       clearModal.classList.add('hidden');
-      btnClear.focus();
+      el('btnLoadMenu')?.focus();
     }
     btnClear.addEventListener('click', e => {
       e.preventDefault();
@@ -4715,7 +4736,7 @@
         btnClear.disabled = false;
         clearModal.querySelectorAll('button').forEach(btn => { btn.disabled = false; });
         if (!clearModal.classList.contains('hidden')) el('btnClearSaveCancel').focus();
-        else btnClear.focus();
+        else el('btnLoadMenu')?.focus();
       }
     }
     el('btnClearSaveYes').addEventListener('click', () => confirmClearDatabase(true));
@@ -6925,6 +6946,7 @@
     apiGet('api/stock-base/status').then(status=>{
       if(stockBaseStatusRevision!==state.stockBaseRevision || typeof status?.loaded!=='boolean')return;
       state.stockBaseLoaded=status.loaded;
+      state.stockBaseStatusError='';
       state.stockBaseFileName=status.loaded?String(status.fileName||'Экспорт тд комплект.xlsx'):'';
       syncStockSearchControls();
     }).catch(()=>{});

@@ -20,7 +20,12 @@ async function scenario(action,fail='') {
  try {
   await tick();calls.length=0;
   const modal=d.getElementById('clearConfirmModal');
-  d.getElementById('btnClearDatabase').click();
+  const clearButton=d.getElementById('btnClearDatabase');
+  assert.equal(clearButton.parentElement.id,'loadMenu','Clear is available from the Load menu');
+  assert.equal(clearButton.getAttribute('role'),'menuitem');
+  d.getElementById('btnLoadMenu').click();
+  clearButton.click();
+  assert.equal(d.getElementById('loadMenu').classList.contains('hidden'),true,'Opening Clear closes the Load menu');
   assert.equal(modal.classList.contains('hidden'),false);
   assert.equal(d.querySelectorAll('#tableBody tr[data-row]').length,1,'Opening confirmation must not clear');
   assert.equal(calls.filter(c=>c.path.startsWith('api/clear?')).length,0);
@@ -32,6 +37,7 @@ async function scenario(action,fail='') {
   if(action==='btnClearSaveCancel' || action==='escape') {
    assert.equal(clear.length,0);assert.equal(saves.length,0);
    assert.equal(modal.classList.contains('hidden'),true);
+   assert.equal(d.activeElement.id,'btnLoadMenu','Cancel restores focus to the visible Load trigger');
    assert.equal(d.querySelectorAll('#tableBody tr[data-row]').length,1);
   } else if(fail) {
    assert.equal(d.querySelectorAll('#tableBody tr[data-row]').length,1,'Failure must preserve visible database');

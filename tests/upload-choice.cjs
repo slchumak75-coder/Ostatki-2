@@ -27,8 +27,8 @@ const tick=()=>new Promise(r=>setTimeout(r,35));
  assert.ok(!loadMenu.classList.contains('hidden'),'Load menu opens from its trigger');
  assert.equal(loadButton.getAttribute('aria-expanded'),'true');
  assert.deepEqual([...loadMenu.querySelectorAll('[role="menuitem"]')].map(b=>b.textContent.trim()),[
-  'Загрузить новую ведомость','Загрузить сохранённую ведомость','Загрузить заказ','Загрузить шаблон','Загрузить базу'
- ],'All five requested load actions appear vertically in the menu');
+  'Загрузить новую ведомость','Загрузить сохранённую ведомость','Загрузить заказ','Загрузить шаблон','Загрузить базу','Очистить ведомость'
+ ],'Load actions and the clear action appear vertically in the same menu');
  d.getElementById('btnUpload').click();
  assert.equal(workbookPickers,1,'New statement action opens the workbook picker directly');
  assert.ok(loadMenu.classList.contains('hidden'),'Selecting a load action closes the menu');
@@ -40,6 +40,11 @@ const tick=()=>new Promise(r=>setTimeout(r,35));
  assert.equal(templatePickers,1,'Load template action opens its file picker');
  loadButton.click();d.getElementById('btnUploadStockBase').click();
  assert.equal(basePickers,1,'Load base action opens its file picker');
+ loadButton.click();d.getElementById('btnClearDatabase').click();
+ assert.ok(loadMenu.classList.contains('hidden'),'Choosing Clear closes the Load menu');
+ assert.ok(!d.getElementById('clearConfirmModal').classList.contains('hidden'),'Clear still opens its existing confirmation');
+ d.getElementById('btnClearSaveCancel').click();
+ assert.equal(d.activeElement.id,'btnLoadMenu','Cancel returns focus to the menu trigger');
  loadButton.click();d.getElementById('btnLoadSavedDb').click();await tick();
  assert.ok(!d.getElementById('savedDbModal').classList.contains('hidden'),'Saved statement action opens its picker dialog');
  d.getElementById('btnCloseSavedDbModal').click();

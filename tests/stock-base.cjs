@@ -53,14 +53,14 @@ w.fetch=async(path,options={})=>{
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,stockBaseSuggestions,reconcileStockBaseAgainstReport};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,stockBaseSuggestions,reconcileStockBaseAgainstReport,syncStockSearchControls};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,toggleStockBaseMode,reconcileStockBaseAgainstReport,stockBaseSuggestions}=w.__stockBase;
+    const {state,toggleStockBaseMode,reconcileStockBaseAgainstReport,stockBaseSuggestions,syncStockSearchControls}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -71,10 +71,25 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.equal(baseButton.textContent,'База');
     assert.equal(baseButton.previousElementSibling,otherButton,'«База» sits immediately to the right of «Другой склад»');
     assert.equal(uploadButton.parentElement,d.getElementById('loadMenu'),'the base-upload control lives in the Load dropdown');
-    assert.equal(uploadButton.textContent,'База загружена','the toolbar clearly shows an already loaded base');
+    assert.equal(uploadButton.textContent,'Загрузить базу','the upload action keeps its label after a base is saved');
     assert.match(uploadButton.title,/previous-base\.xlsx/,'the loaded base filename is available in the button tooltip');
+    const baseStatus=d.getElementById('stockBaseStatus');
+    assert.equal(baseStatus.previousElementSibling.id,'safetyStatus','the separate base status follows the saved-reference status');
+    assert.equal(baseStatus.textContent,'База сохранена');
+    assert.ok(baseStatus.classList.contains('stock-base-status-saved'));
+    assert.equal(uploadButton.classList.contains('stock-base-loaded'),false,'the upload button no longer carries the loaded state');
+    state.stockBaseUploading=true;syncStockSearchControls();
+    assert.equal(uploadButton.textContent,'Загрузить базу','the upload label remains constant while the file is transferring');
+    assert.equal(baseStatus.textContent,'Загрузка базы…','transfer progress is shown in the separate header status');
+    state.stockBaseUploading=false;syncStockSearchControls();
+    assert.equal(baseStatus.textContent,'База сохранена');
+    const modeControls=d.querySelector('.stock-mode-controls');
+    assert.ok(modeControls,'warehouse mode controls remain a shared semantic group');
+    assert.equal(d.querySelector('.stock-mode-switch'),null,'the old joined mode switch is removed');
     assert.equal(d.getElementById('stockBaseFileInput').accept.includes('.xlsx'),true);
-    assert.match(fs.readFileSync('internal/server/web/styles.css','utf8'),/\.tabs-bar-left\s*\{[^}]*flex-wrap:\s*wrap/s,'toolbar controls wrap instead of overlapping at narrow widths');
+    const css=fs.readFileSync('internal/server/web/styles.css','utf8');
+    assert.match(css,/\.tabs-bar-left\s*\{[^}]*flex-wrap:\s*wrap/s,'toolbar controls wrap instead of overlapping at narrow widths');
+    assert.match(css,/\.stock-mode-controls\s*\{[^}]*gap:\s*6px/s,'warehouse mode buttons are visually separated');
 
     await toggleStockBaseMode();
     assert.equal(state.stockBaseMode,true);
@@ -96,7 +111,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.equal(state.stockBaseMatchCache.size,32,'fuzzy scores are cached by normalized name, not recalculated for every SKU');
     state.report=originalReport;
     assert.equal(await reconcileStockBaseAgainstReport(),true,'the original statement can be reconciled again');
-    assert.ok(d.querySelector('.stock-mode-switch').classList.contains('stock-base-active'),'the warehouse hint mode is visually dimmed');
+    assert.ok(d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'),'the warehouse hint mode is visually dimmed');
     const nameCell=d.querySelector('#tableBody [data-stock-row="8"]');
     assert.ok(nameCell.classList.contains('stock-base-unavailable'),'unavailable nomenclature is highlighted for ТД Комплект');
     const pop=d.getElementById('warehouseStockPopover');
@@ -152,7 +167,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
     baseButton.click();
     assert.equal(state.stockBaseMode,false);
-    assert.ok(!d.querySelector('.stock-mode-switch').classList.contains('stock-base-active'));
+    assert.ok(!d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'));
 
     const selectedFile=new w.File(['XLSX'], 'custom.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     await w.__stockBase.uploadStockBaseFile(selectedFile);
@@ -162,7 +177,8 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.equal(state.stockBaseFileName,'custom.xlsx');
     assert.equal(state.stockBaseRecords.length,0,'the previous client-side catalog is discarded after upload');
     assert.match(d.getElementById('toast').textContent,/custom\.xlsx.*ТД Комплект/);
-    assert.equal(uploadButton.textContent,'База загружена','successful upload stays visibly confirmed after the transfer finishes');
+    assert.equal(uploadButton.textContent,'Загрузить базу','successful upload does not replace the button label');
+    assert.equal(baseStatus.textContent,'База сохранена','upload confirmation stays visible outside the menu item');
     assert.match(uploadButton.title,/custom\.xlsx/);
 
     await toggleStockBaseMode();
