@@ -14,11 +14,20 @@ import (
 	"github.com/slchumak75-sketch/Ostatki-2/internal/xlsx"
 )
 
-func TestStockBaseReplaceClearsBarcodeAndSupportsHistory(t *testing.T) {
+func TestStockBaseReplaceUpdatesBarcodeAndSupportsHistory(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	app := New(false)
 	app.SetSaveDir(t.TempDir())
+	const replacementBarcode = "0460007654321"
+	app.stockBaseMu.Lock()
+	app.stockBaseItems = []xlsx.StockBaseItem{
+		{ID: 2, Name: "Нулевой остаток", VendorCode: "ZERO", Barcode: "0000000000002", WarehouseAll: "0", Available: false},
+		{ID: 13, Name: "Держатель для водяного насоса-насадки д/дрели", VendorCode: "2609200253", Barcode: replacementBarcode, PriceWholesale: 33.18, WarehouseAll: "10 дней", Available: true},
+	}
+	app.stockBaseFileName = "test-base.xlsx"
+	app.stockBaseCatalogLoaded = true
+	app.stockBaseMu.Unlock()
 	workbookPath := filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx")
 	sourceWorkbook, rawWorkbook, err := xlsx.ReadFile(workbookPath)
 	if err != nil {
@@ -104,7 +113,7 @@ func TestStockBaseReplaceClearsBarcodeAndSupportsHistory(t *testing.T) {
 			t.Fatalf("Excel row %d not found", target.ExcelRow)
 		}
 		item := items[idx]
-		if item.Name != wantName || item.SKU != wantSKU || item.Barcode != "" || item.PurchasePrice != wantPrice {
+		if item.Name != wantName || item.SKU != wantSKU || item.Barcode != replacementBarcode || item.PurchasePrice != wantPrice {
 			t.Fatalf("replacement fields differ: name=%q sku=%q barcode=%q price=%v", item.Name, item.SKU, item.Barcode, item.PurchasePrice)
 		}
 	}
@@ -113,7 +122,7 @@ func TestStockBaseReplaceClearsBarcodeAndSupportsHistory(t *testing.T) {
 	for _, item := range env.Report.Items {
 		if item.ExcelRow == target.ExcelRow {
 			foundReportItem = true
-			if item.Name != wantName || item.SKU != wantSKU || item.Barcode != "" || item.PurchasePrice != wantPrice {
+			if item.Name != wantName || item.SKU != wantSKU || item.Barcode != replacementBarcode || item.PurchasePrice != wantPrice {
 				t.Fatalf("report replacement fields differ: %+v", item)
 			}
 			break
@@ -128,7 +137,7 @@ func TestStockBaseReplaceClearsBarcodeAndSupportsHistory(t *testing.T) {
 	}
 	assertReplaced(parsed.Items)
 	after := getHistory()
-	if got := after.StockBaseSubs[target.ExcelRow]; got.OriginalSKU != target.SKU || got.CurrentSKU != wantSKU || got.OriginalBarcode != barcode || got.CurrentBarcode != "" || got.OriginalPrice != target.PurchasePrice || got.CurrentPrice != wantPrice {
+	if got := after.StockBaseSubs[target.ExcelRow]; got.OriginalSKU != target.SKU || got.CurrentSKU != wantSKU || got.OriginalBarcode != barcode || got.CurrentBarcode != replacementBarcode || got.OriginalPrice != target.PurchasePrice || got.CurrentPrice != wantPrice {
 		t.Fatalf("history snapshot lost product replacement: %+v", got)
 	}
 

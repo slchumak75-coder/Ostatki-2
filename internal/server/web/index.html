@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Заказ — Вариант 7.64 • Управление закупками • Рейтинг • SBA</title>
+  <title>Заказ — Вариант 7.65 • Управление закупками • Рейтинг • SBA</title>
   <link rel="icon" type="image/png" href="app-icon.png?v=8" />
-  <link rel="stylesheet" href="styles.css?v=4.35" />
+  <link rel="stylesheet" href="styles.css?v=4.36" />
 </head>
 <body>
   <div id="dropOverlay" class="drop-overlay hidden">
@@ -32,7 +32,7 @@
         <div class="brand-title-row">
           <h1>Заказ</h1>
           <span class="brand-date" id="brandCurrentDate" title="Текущая дата"></span>
-          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.64</span>
+          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.65</span>
           <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span><span id="stockBaseStatus" role="status" aria-live="polite"></span></span>
         </div>
       </div>
@@ -130,6 +130,12 @@
             <span class="field-hint">Подсветка мелких доставок</span>
           </div>
 
+          <div class="param-field" title="Сколько лучших аналогов показывать в подсказке замены из базы товаров">
+            <label for="inpStockBaseSuggestionCount">Лучших аналогов в подсказке базы</label>
+            <input type="number" id="inpStockBaseSuggestionCount" min="1" max="50" step="1" value="5" />
+            <span class="field-hint">Показывать 1–50 аналогов; по умолчанию 5</span>
+          </div>
+
           <div class="param-field">
             <label for="selSeasonMode">Модель сезонности</label>
             <select id="selSeasonMode">
@@ -205,8 +211,8 @@
           <button class="tab-btn tab-beige" data-tab="suppliers" role="tab">
             Заказ <span class="tab-counter" id="cntTabSuppliers">0</span>
           </button>
-          <label class="stock-match-control btn-beige" for="stockSimilarityPercent">Совпадение, % <input id="stockSimilarityPercent" type="text" inputmode="numeric" pattern="[0-9]*" value="80" title="Порог сходства названий. Сверка базы — только по названию, совпадения показываются строго выше порога; сходство не гарантирует взаимозаменяемость" /><span class="sim-arrows"><i class="sim-arrow sim-arrow-up" data-sim-step="1" role="button" tabindex="-1" aria-label="Увеличить процент совпадения"></i><i class="sim-arrow sim-arrow-down" data-sim-step="-1" role="button" tabindex="-1" aria-label="Уменьшить процент совпадения"></i></span></label>
-          <span class="stock-mode-controls" role="group" aria-label="Режим подсказок и сверки номенклатуры"><button type="button" class="btn btn-beige" id="btnStockSearchMode" aria-pressed="false" title="Показать совпадения на других складах">Другой склад</button><button type="button" class="btn btn-beige" id="btnStockBaseMode" aria-pressed="false" title="Сверить ведомость с загруженной базой товаров ТД Комплект">База</button><button type="button" class="stock-hints-close" id="btnStockHintsOff" title="Отключить подсказки" aria-label="Отключить подсказки" aria-pressed="false">×</button></span>
+          <label class="stock-match-control btn-beige" for="stockSimilarityPercent">Совпадение, % <input id="stockSimilarityPercent" type="text" inputmode="numeric" pattern="[0-9]*" value="80" title="Точное наличие в базе сверяется по штрихкоду; порог сходства названий влияет только на список аналогов. Сходство не гарантирует взаимозаменяемость" /><span class="sim-arrows"><i class="sim-arrow sim-arrow-up" data-sim-step="1" role="button" tabindex="-1" aria-label="Увеличить процент совпадения"></i><i class="sim-arrow sim-arrow-down" data-sim-step="-1" role="button" tabindex="-1" aria-label="Уменьшить процент совпадения"></i></span></label>
+          <span class="stock-mode-controls" role="group" aria-label="Режим подсказок и сверки номенклатуры"><span class="stock-search-mode-wrap"><button type="button" class="btn btn-beige" id="btnStockSearchMode" aria-pressed="false" title="Показать совпадения на других складах">Другой склад</button><button type="button" class="stock-hints-close" id="btnStockHintsOff" title="Отключить подсказки" aria-label="Отключить подсказки" aria-pressed="false">×</button></span><button type="button" class="btn btn-beige" id="btnStockBaseMode" aria-pressed="false" title="Сверить ведомость с загруженной базой товаров ТД Комплект">База</button></span>
         </div>
         <div class="tabs-order-summary">
           <div class="current-supplier-card" id="currentSupplierCard"><span id="currentSupplierName">Поставщик не выбран</span><strong id="currentSupplierSum">0,00 руб.</strong></div>
@@ -870,7 +876,7 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="charts.js?v=20"></script>
-  <script src="app.js?v=5.70"></script>
-  <script src="toolbar-layout.js?v=4"></script>
+  <script src="app.js?v=5.71"></script>
+  <script src="toolbar-layout.js?v=5"></script>
 </body>
 </html>

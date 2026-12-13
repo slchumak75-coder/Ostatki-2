@@ -11,8 +11,8 @@ w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap
 const js66=fs.readFileSync('internal/server/web/app.js','utf8');
 assert.equal(d.getElementById('btnExportTransferOrder'),null,'Экспорт переброс удалён с верхней панели');
 assert.doesNotMatch(js66,/btnExportTransferOrder|api\/export\/transfer-order/,'Обработчик экспорта переброса удалён');
-assert.equal(d.title,'Заказ — Вариант 7.64 • Управление закупками • Рейтинг • SBA');
-assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.64');
+assert.equal(d.title,'Заказ — Вариант 7.65 • Управление закупками • Рейтинг • SBA');
+assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.65');
 const tick=()=>new Promise(r=>setTimeout(r,70));
 (async()=>{try{
  await tick();const {state,refreshExcelTable,collectUIState,applyEnvelope}=w.__actions;
@@ -71,7 +71,7 @@ const tick=()=>new Promise(r=>setTimeout(r,70));
  assert.ok(!qty.classList.contains('is-manual'));assert.ok(state.highlightedOrderRows.has(8),'Highlight set retains the edited row');
  const star=d.querySelector('[data-qty-row="9"]');star.dispatchEvent(new w.FocusEvent('focusin',{bubbles:true}));star.value='*';star.dispatchEvent(new w.Event('input',{bubbles:true}));star.dispatchEvent(new w.FocusEvent('focusout',{bubbles:true}));await tick();assert.equal(star.value,'преброс');assert.equal(items[1].finalOrderQty,0);assert.ok(state.orderTransferRows.has(9));assert.deepEqual([...collectUIState().orderTransferRows],[9]);
  highlight.click();assert.equal(state.highlightedOrderRows.size,0,'Toggle removes the still-highlighted row');
- highlight.click();const saved=collectUIState();assert.deepEqual([...saved.highlightedOrderRows].sort((a,b)=>a-b),[8,14,16]);applyEnvelope({report,uiState:saved,savedFileName:'Тест'},{restoreSaved:true});assert.ok(state.highlightedOrderRows.has(8));
+ highlight.click();const saved=collectUIState();assert.deepEqual([...saved.highlightedOrderRows].sort((a,b)=>a-b),[8,14,16]);applyEnvelope({report,uiState:saved,savedFileName:'Тест'},{restoreSaved:true});assert.equal(state.highlightedOrderRows.size,0,'saved highlights are dropped when no single supplier is selected');
  // Restore explicit scope after the saved-state replay.
  state.colFilters={warehouse:['Мир'],supplier:['Поставщик']};refreshExcelTable();
  const outside=items.filter(it=>it.warehouse!=='Мир'||it.supplier!=='Поставщик').map(it=>it.finalOrderQty);
@@ -79,7 +79,7 @@ const tick=()=>new Promise(r=>setTimeout(r,70));
 
 
 
- const beforeToggle=JSON.stringify(items);highlight.click();assert.equal(state.highlightedOrderRows.size,0);assert.equal(JSON.stringify(items),beforeToggle);assert.equal(highlight.getAttribute('aria-pressed'),'false');highlight.click();assert.ok(state.highlightedOrderRows.has(8));
+ const beforeToggle=JSON.stringify(items);highlight.click();assert.deepEqual([...state.highlightedOrderRows].sort((a,b)=>a-b),[8,14,16],'only the one selected supplier is highlighted');assert.equal(JSON.stringify(items),beforeToggle);assert.equal(highlight.getAttribute('aria-pressed'),'true');d.getElementById('fltSupplier').value='Другой';d.getElementById('fltSupplier').dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(state.highlightedOrderRows.size,0,'changing the selected supplier clears the previous supplier highlight');d.getElementById('fltSupplier').value='';d.getElementById('fltSupplier').dispatchEvent(new w.Event('change',{bubbles:true}));highlight.click();assert.ok(state.highlightedOrderRows.has(8));
  state.filledOrderScopes.add(JSON.stringify(['Поставщик','Мир']));const toggledSaved=collectUIState();assert.equal(toggledSaved.filledOrderScopes.length,1);applyEnvelope({report,uiState:toggledSaved,savedFileName:'Тест'},{restoreSaved:true});assert.equal(state.filledOrderScopes.size,1,'Filled scope survives saved-state restoration');
  state.colFilters={warehouse:['Мир'],supplier:['Поставщик']};refreshExcelTable();
  const rating=d.querySelector('[data-rating-row="8"]'),pill=rating.querySelector('.seg-pill')||rating,chart=d.getElementById('ratingChartPopover');
@@ -88,18 +88,19 @@ const tick=()=>new Promise(r=>setTimeout(r,70));
  pill.getBoundingClientRect=()=>({left:300,right:320,top:10,bottom:30,width:20,height:20});rating.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));assert.ok(chart.classList.contains('rcp-below'),'Use below only when above would leave the viewport');
  d.dispatchEvent(new w.Event('scroll'));assert.ok(chart.classList.contains('hidden'));
  assert.equal(d.querySelectorAll('[data-reset], .reset-cell-btn').length,0,'Order cells never show reset arrows after fills, cancellations or manual edits');
- // Explicit multi-selection applies both actions to all selected suppliers, not budget checks.
+ // Multi-selection remains useful for order-scoped actions, but order highlighting requires one supplier.
  state.colFilters={warehouse:['Мир']};state.filledOrderScopes.clear();state.highlightedOrderRows.clear();refreshExcelTable();
  d.querySelector('[data-filter-col="supplier"]').click();const selectAll=d.getElementById('efSelectAllChk');selectAll.checked=true;selectAll.dispatchEvent(new w.Event('change',{bubbles:true}));d.getElementById('efBtnOk').click();assert.equal(state.colFilters.supplier.length,2,'Selecting all suppliers explicitly must retain the scope');
  const differentWarehouse=items.filter(it=>it.warehouse==='Другой').map(it=>it.finalOrderQty);
- highlight.click();assert.deepEqual([...state.highlightedOrderRows].sort((a,b)=>a-b),[8,11,14,16]);
+ highlight.click();assert.equal(state.highlightedOrderRows.size,0,'multiple selected suppliers cannot be highlighted together');assert.match(d.getElementById('toast').textContent,/одного поставщика/);
 
 
- // «Подсветить заказ» допускает несколько поставщиков и несколько складов; ничего не выбрано — все.
+ // No filter selection also cannot broaden order highlighting to every supplier.
  state.colFilters={};state.highlightedOrderRows.clear();refreshExcelTable();
- highlight.click();assert.deepEqual([...state.highlightedOrderRows].sort((a,b)=>a-b),[8,10,11,12,13,14,15,16],'No filters: recommendations across all suppliers and warehouses, incl. rated zero-stock');
- assert.equal(highlight.getAttribute('aria-pressed'),'true','Highlight button reads as active for the whole base');
- highlight.click();assert.equal(state.highlightedOrderRows.size,0,'Repeat click removes only the highlighted scope');
+ highlight.click();assert.equal(state.highlightedOrderRows.size,0,'a supplier must be selected before highlighting recommendations');
+ assert.equal(highlight.getAttribute('aria-pressed'),'false','the highlight button stays inactive without a selected supplier');
+ assert.match(d.getElementById('toast').textContent,/одного поставщика/);
+ highlight.click();assert.equal(state.highlightedOrderRows.size,0,'repeating without a supplier does not create highlights');
  state.colFilters={warehouse:['Мир','Другой'],supplier:['Поставщик']};refreshExcelTable();
  highlight.click();assert.deepEqual([...state.highlightedOrderRows].sort((a,b)=>a-b),[8,10,12,13,14,15,16],'Several warehouses at once, one supplier');
  assert.equal(highlight.getAttribute('aria-pressed'),'true');

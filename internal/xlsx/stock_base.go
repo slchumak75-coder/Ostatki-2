@@ -15,14 +15,15 @@ type StockBaseItem struct {
 	ID             int     `json:"id"` // номер строки в исходном Excel-файле
 	Name           string  `json:"name"`
 	VendorCode     string  `json:"vendorCode"`
+	Barcode        string  `json:"barcode"`
 	PriceWholesale float64 `json:"priceWholesale"`
 	WarehouseAll   string  `json:"warehouseAll"`
 	Available      bool    `json:"available"`
 }
 
 // ParseStockBaseBytes читает справочник по заголовкам name, vendor_code,
-// price_wholesale и warehouse_all, не завися от порядка столбцов. Если экспорт
-// содержит столбец поставщика, в базу включается только номенклатура ТД Комплект;
+// price_wholesale и warehouse_all, а также необязательному barcode, независимо
+// от порядка столбцов. Если экспорт содержит столбец поставщика, в базу включается только номенклатура ТД Комплект;
 // файлы без такого столбца считаются готовым экспортом одного поставщика.
 func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 	if len(raw) == 0 {
@@ -53,7 +54,7 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 	}
 
 	headerRow := -1
-	nameCol, vendorCodeCol, priceCol, warehouseAllCol, supplierCol := 0, 0, 0, 0, 0
+	nameCol, vendorCodeCol, barcodeCol, priceCol, warehouseAllCol, supplierCol := 0, 0, 0, 0, 0, 0
 	for i, row := range rows {
 		for col, value := range row.cells {
 			switch normalizeStockBaseHeader(value) {
@@ -61,6 +62,8 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 				nameCol = col
 			case "vendor_code":
 				vendorCodeCol = col
+			case "barcode", "bar_code", "bar code", "код", "код товара", "штрихкод", "штрих-код", "штрих код":
+				barcodeCol = col
 			case "price_wholesale":
 				priceCol = col
 			case "warehouse_all":
@@ -73,7 +76,7 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 			headerRow = i
 			break
 		}
-		nameCol, vendorCodeCol, priceCol, warehouseAllCol, supplierCol = 0, 0, 0, 0, 0
+		nameCol, vendorCodeCol, barcodeCol, priceCol, warehouseAllCol, supplierCol = 0, 0, 0, 0, 0, 0
 	}
 	if headerRow < 0 {
 		return nil, fmt.Errorf("в базе не найдены столбцы name, vendor_code, price_wholesale, warehouse_all")
@@ -83,6 +86,10 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 	for _, row := range rows[headerRow+1:] {
 		name := strings.TrimSpace(row.cellAt(nameCol))
 		vendorCode := strings.TrimSpace(row.cellAt(vendorCodeCol))
+		barcode := ""
+		if barcodeCol > 0 {
+			barcode = strings.TrimSpace(row.cellAt(barcodeCol))
+		}
 		warehouseAll := strings.TrimSpace(row.cellAt(warehouseAllCol))
 		if supplierCol > 0 && !IsTDKomplektSupplier(row.cellAt(supplierCol)) {
 			continue
@@ -98,6 +105,7 @@ func ParseStockBaseBytes(raw []byte) ([]StockBaseItem, error) {
 			ID:             row.num,
 			Name:           name,
 			VendorCode:     vendorCode,
+			Barcode:        barcode,
 			PriceWholesale: price,
 			WarehouseAll:   warehouseAll,
 			Available:      stockBaseHasStock(warehouseAll),

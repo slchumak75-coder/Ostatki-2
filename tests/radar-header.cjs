@@ -17,9 +17,9 @@ const tick=()=>new Promise(r=>setTimeout(r,60));
   const panel=d.getElementById('view-overstock'),card=d.getElementById('overstockContainer');
   const viewport=card.querySelector('.table-scroll');
   assert.equal(w.getComputedStyle(panel).overflow,'hidden');
-  assert.equal(w.getComputedStyle(card).minHeight,'0');
+  assert.ok(['0','0px'].includes(w.getComputedStyle(card).minHeight));
   assert.equal(w.getComputedStyle(viewport).overflowY,'auto');
-  assert.equal(w.getComputedStyle(viewport).minHeight,'0');
+  assert.ok(['0','0px'].includes(w.getComputedStyle(viewport).minHeight));
   for(const th of d.querySelectorAll('#overstockTable th')) {
    assert.equal(w.getComputedStyle(th).position,'sticky');
    assert.equal(w.getComputedStyle(th).top,'0px');

@@ -16,6 +16,7 @@ const tick=(ms=80)=>new Promise(r=>setTimeout(r,ms));
 const recOf=(row)=>{const it=byRow.get(row);const a=Math.round(it.autoOrderQty||0);return String(a>0?a:Math.round(it.finalOrderQty||0));};
 (async()=>{try{
  await tick();
+ d.getElementById('fltSupplier').value='Поставщик';
  d.getElementById('btnHighlightOrder').click();await tick();
  d.getElementById('btnOrderHint').click();await tick();
  const pop=d.getElementById('orderHintPopover');
@@ -43,7 +44,7 @@ const recOf=(row)=>{const it=byRow.get(row);const a=Math.round(it.autoOrderQty||
  assert.ok(src.includes('noteKbdNavStep'),'Б76: учёт потока шагов');
  assert.ok(src.includes('kbdNavBurstSteps >= 3'),'Б76: подсказка на паузе в потоке');
  assert.ok(src.includes('deferredPitchTimer'),'Б76: калибровка высоты — на паузе');
- const focusBody=src.slice(src.indexOf('function focusQtyRow'),src.indexOf("el('tableBody').addEventListener('keydown'"));
+ const focusStart=src.indexOf('function focusQtyRow');const focusEnd=src.indexOf("el('tableBody').addEventListener('keydown'",focusStart);const focusBody=src.slice(focusStart,focusEnd);
  assert.equal((focusBody.match(/getBoundingClientRect/g)||[]).length,2,'Б76: в focusQtyRow одна фактическая поправка (одна пара замеров)');
  console.log('BATCH-76: smooth arrow scrolling (single correction, deferred hint/pitch): OK');
 }catch(e){console.error(e);process.exitCode=1;}finally{w.close();}})();

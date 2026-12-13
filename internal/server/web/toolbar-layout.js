@@ -28,7 +28,9 @@
     const byId=new Map(buttons().map(b=>[b.id,b]));
     for(const id of layout.order||[])if(byId.has(id)){
       const entry=Object.entries(layout.groups||{}).find(([,ids])=>Array.isArray(ids)&&ids.includes(id));
-      const parent=topbarTabIds.has(id)?groups.get('topbar-analysis'):id==='btnUploadStockBase'?groups.get('topbar'):entry&&groups.get(entry[0])||initialParent.get(id);
+      const parent=topbarTabIds.has(id)
+        ? (entry&&['topbar','topbar-analysis'].includes(entry[0])?groups.get(entry[0]):groups.get('topbar-analysis'))
+        : id==='btnUploadStockBase'?groups.get('topbar'):entry&&groups.get(entry[0])||initialParent.get(id);
       parent.append(byId.get(id));
     }
     for(const [id,b] of byId){
@@ -67,7 +69,7 @@
     if(!gesture)return;e.preventDefault();
     if(gesture.resize){gesture.button.style.width=`${clampWidth(gesture.width+e.clientX-gesture.x)}px`;gesture.button.classList.add('toolbar-custom-width');}
     else{
-      const target=buttons().find(b=>{if(b===gesture.button || (tabs?.contains(b)!==tabs?.contains(gesture.button)) || (panel.contains(b)!==panel.contains(gesture.button)) || (topbarTabs?.contains(b)!==topbarTabs?.contains(gesture.button)))return false;const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;});
+      const target=buttons().find(b=>{if(b===gesture.button || (tabs?.contains(b)!==tabs?.contains(gesture.button)) || (panel.contains(b)!==panel.contains(gesture.button)))return false;const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;});
       if(target){const rect=target.getBoundingClientRect();target.parentElement.insertBefore(gesture.button,e.clientX<rect.left+rect.width/2?target:target.nextSibling);}
     }
     overlays();

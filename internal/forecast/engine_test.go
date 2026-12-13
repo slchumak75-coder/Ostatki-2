@@ -9,6 +9,22 @@ import (
 	"github.com/slchumak75-sketch/Ostatki-2/internal/xlsx"
 )
 
+func TestStockBaseSuggestionCountDefaultAndNormalization(t *testing.T) {
+	if got := model.DefaultParams().StockBaseSuggestionCount; got != 5 {
+		t.Fatalf("default stock-base suggestion count = %d, want 5", got)
+	}
+	for _, test := range []struct {
+		input int
+		want  int
+	}{{0, 5}, {-1, 5}, {1, 1}, {50, 50}, {51, 50}} {
+		params := model.DefaultParams()
+		params.StockBaseSuggestionCount = test.input
+		if got := forecast.NormalizeParams(params).StockBaseSuggestionCount; got != test.want {
+			t.Errorf("NormalizeParams(%d) = %d, want %d", test.input, got, test.want)
+		}
+	}
+}
+
 func TestSeasonalForecastRealDatasetVariant4(t *testing.T) {
 	wb, _, err := xlsx.ReadFile(filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx"))
 	if err != nil {

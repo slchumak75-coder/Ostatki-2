@@ -2805,19 +2805,18 @@ body {
 .stock-base-option small {margin-top:2px;overflow-wrap:anywhere;}
 #itemsTable td.name-cell.stock-base-unavailable,
 #overstockTable td.name-cell.stock-base-unavailable {color:#b3261e !important;font-weight:700;}
-.stock-mode-controls > #btnStockBaseMode {height:27px;min-height:27px;padding:0 9px;white-space:nowrap;}
-.stock-base-active > #btnStockSearchMode {opacity:.45;}
-
-/* Bold history arrows; preserve the existing button height and accessible labels. */
-
 .stock-mode-controls {display:inline-flex;align-items:center;flex:0 0 auto;gap:6px;white-space:nowrap;}
+.stock-mode-controls > .stock-search-mode-wrap {position:relative;display:inline-flex;align-items:center;flex:0 0 auto;}
+.stock-search-mode-wrap > #btnStockSearchMode {height:27px;min-height:27px;padding:0 32px 0 10px;white-space:nowrap;border-radius:6px;}
+.stock-mode-controls > #btnStockBaseMode {height:27px;min-height:27px;padding:0 9px;white-space:nowrap;border-radius:6px;}
 .stock-mode-controls > button {flex:0 0 auto;white-space:nowrap;}
 .tabs-bar-left > .tab-btn {flex:0 0 auto;white-space:nowrap;}
-.stock-mode-controls > #btnStockSearchMode,
-.stock-mode-controls > #btnStockBaseMode {border-radius:6px;}
-.stock-hints-close {height:27px;width:27px;flex:0 0 27px;padding:0;border:1px solid var(--border-strong);border-radius:6px;background:#c0857d;color:#fff;font-size:19px;font-weight:700;cursor:pointer;}
-.stock-hints-disabled > #btnStockSearchMode {opacity:.6;}
-.stock-hints-disabled > .stock-hints-close {background:#7fa08b;color:#fff;}
+.stock-hints-close {position:absolute;right:4px;top:50%;transform:translateY(-50%);height:18px;min-height:18px;width:18px;flex:0 0 18px;padding:0;border:1px solid #b6766e;border-radius:50%;background:#c0857d;color:#fff;font-size:14px;font-weight:700;line-height:16px;cursor:pointer;}
+.stock-hints-close:hover {filter:brightness(.94);}
+.stock-hints-disabled .stock-search-mode-wrap > #btnStockSearchMode {opacity:.6;}
+.stock-hints-disabled .stock-hints-close {background:#7fa08b;border-color:#6d9079;color:#fff;}
+.stock-base-active .stock-search-mode-wrap > #btnStockSearchMode {background:#dcebe0;border-color:#82a98f;color:#29583a;opacity:1;}
+.stock-base-active .stock-hints-close {background:#7fa08b;border-color:#6d9079;color:#fff;}
 
 /* Statement, radar and charts share the same compact workspace skin. */
 .statement-surface {
@@ -2857,7 +2856,7 @@ body {
 .ef-supplier-clear {flex:0 0 auto;margin-left:6px;}
 .stock-match-control.toolbar-custom-width,
 .stock-mode-controls.toolbar-custom-width {width:auto !important;min-width:max-content;max-width:none;overflow:visible;flex:0 0 auto;}
-.stock-mode-controls.toolbar-custom-width > #btnStockSearchMode {flex:0 0 auto;min-width:max-content;}
+.stock-mode-controls.toolbar-custom-width .stock-search-mode-wrap > #btnStockSearchMode {flex:0 0 auto;min-width:max-content;}
 
 /* Аналитика тенденций: выравнивание и ширины поверх общих правил .data-table
    (повышенная специфичность .chart-trends-table.data-table + конец файла). */
@@ -3170,9 +3169,9 @@ input[type="number"]:focus-visible { outline: none; box-shadow: none; }
 [data-theme="islands"] .topbar-actions #btnToggleAdvanced[aria-expanded="false"] { background: var(--btnbar-bg) !important; color: var(--btnbar-text); }
 [data-theme="islands"] #btnClearAllExcelFilters { border-radius: 99px; padding: 0 12px; background: var(--surface); border: 1px solid var(--btnbar-border); color: var(--btnbar-text); }
 [data-theme="islands"] .stock-mode-controls { gap: 6px; }
-[data-theme="islands"] .stock-mode-controls > #btnStockSearchMode,
+[data-theme="islands"] .stock-search-mode-wrap > #btnStockSearchMode { height: 27px; min-height: 27px; border-radius: 99px; padding: 0 32px 0 10px; }
 [data-theme="islands"] .stock-mode-controls > #btnStockBaseMode { height: 27px; min-height: 27px; border-radius: 99px; padding: 0 10px; }
-[data-theme="islands"] .stock-mode-controls > #btnStockHintsOff { border-radius: 99px; }
+[data-theme="islands"] .stock-mode-controls .stock-hints-close { border-radius: 50%; }
 
 /* Батч-60: кнопки модальных диалогов (в т.ч. «Склад … + сумма» в очистке
    заказа поставщика) переносятся внутри окна и не выезжают за границу;
@@ -3317,7 +3316,9 @@ input[type="number"]:focus-visible { outline: none; box-shadow: none; }
 .header-dropdown .tab-counter { margin-left: auto; }
 
 /* «Графики» и «Аналитика» живут в верхней панели, но остаются вкладками. */
-.topbar-tab-actions > .tab-btn.tab-beige {
+.topbar-tab-actions > .tab-btn.tab-beige,
+.topbar-actions > #btnTab_charts,
+.topbar-actions > #btnTab_analytics {
   height:27px;
   min-height:27px;
   padding:0 10px;
@@ -3330,19 +3331,27 @@ input[type="number"]:focus-visible { outline: none; box-shadow: none; }
   font-weight:600;
   line-height:1;
 }
-.topbar-tab-actions > .tab-btn.tab-beige:hover {background:var(--btnbar-hover);}
-.topbar-tab-actions > .tab-btn.tab-beige.active {
+.topbar-tab-actions > .tab-btn.tab-beige:hover,
+.topbar-actions > #btnTab_charts:hover,
+.topbar-actions > #btnTab_analytics:hover {background:var(--btnbar-hover);}
+.topbar-tab-actions > .tab-btn.tab-beige.active,
+.topbar-actions > #btnTab_charts.active,
+.topbar-actions > #btnTab_analytics.active {
   background:var(--beige-active);
   color:var(--beige-text);
   border-color:var(--btnbar-border);
   box-shadow:none;
 }
-[data-theme="islands"] .topbar-tab-actions > .tab-btn.tab-beige {
+[data-theme="islands"] .topbar-tab-actions > .tab-btn.tab-beige,
+[data-theme="islands"] .topbar-actions > #btnTab_charts,
+[data-theme="islands"] .topbar-actions > #btnTab_analytics {
   border:1px solid var(--btnbar-border);
   border-radius:99px;
   background:var(--btnbar-bg);
 }
-[data-theme="islands"] .topbar-tab-actions > .tab-btn.tab-beige.active {
+[data-theme="islands"] .topbar-tab-actions > .tab-btn.tab-beige.active,
+[data-theme="islands"] .topbar-actions > #btnTab_charts.active,
+[data-theme="islands"] .topbar-actions > #btnTab_analytics.active {
   background:var(--surface);
   color:var(--primary-hover);
   border-color:var(--btnbar-border);

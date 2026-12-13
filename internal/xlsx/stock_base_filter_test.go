@@ -8,13 +8,17 @@ import (
 	"testing"
 )
 
-func makeStockBaseSupplierWorkbook(t *testing.T) []byte {
+func makeStockBaseSupplierWorkbook(t *testing.T, barcodeHeader ...string) []byte {
 	t.Helper()
+	header := "barcode"
+	if len(barcodeHeader) > 0 {
+		header = barcodeHeader[0]
+	}
 	rows := [][]string{
-		{"name", "vendor_code", "price_wholesale", "warehouse_all", "Последний\nпоставщик"},
-		{"Товар ТД Комплект 1", "TD-1", "12,50", "5", `ООО "ТД Комплект"`},
-		{"Чужой товар", "OTHER-1", "99", "10", `ООО "Другой поставщик"`},
-		{"Товар ТД Комплект 2", "TD-2", "8", "0", `ТД Комплект`},
+		{"name", "vendor_code", header, "price_wholesale", "warehouse_all", "Последний\nпоставщик"},
+		{"Товар ТД Комплект 1", "TD-1", "0460001234567", "12,50", "5", `ООО "ТД Комплект"`},
+		{"Чужой товар", "OTHER-1", "0460007654321", "99", "10", `ООО "Другой поставщик"`},
+		{"Товар ТД Комплект 2", "TD-2", "", "8", "0", `ТД Комплект`},
 	}
 	var sheet strings.Builder
 	sheet.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`)
@@ -55,10 +59,20 @@ func TestParseStockBaseFiltersToTDKomplektWhenSupplierColumnExists(t *testing.T)
 	if len(items) != 2 {
 		t.Fatalf("expected two ТД Комплект rows, got %d: %+v", len(items), items)
 	}
-	if items[0].ID != 2 || items[0].Name != "Товар ТД Комплект 1" || !items[0].Available {
-		t.Fatalf("unexpected first supplier row: %+v", items[0])
+	if items[0].ID != 2 || items[0].Name != "Товар ТД Комплект 1" || items[0].Barcode != "0460001234567" || !items[0].Available {
+		t.Fatalf("unexpected first supplier row or barcode: %+v", items[0])
 	}
-	if items[1].ID != 4 || items[1].Name != "Товар ТД Комплект 2" || items[1].Available {
-		t.Fatalf("unexpected second supplier row: %+v", items[1])
+	if items[1].ID != 4 || items[1].Name != "Товар ТД Комплект 2" || items[1].Barcode != "" || items[1].Available {
+		t.Fatalf("unexpected second supplier row or barcode: %+v", items[1])
+	}
+}
+
+func TestParseStockBaseRecognizesKodAsBarcodeHeader(t *testing.T) {
+	items, err := ParseStockBaseBytes(makeStockBaseSupplierWorkbook(t, "Код"))
+	if err != nil {
+		t.Fatalf("ParseStockBaseBytes with a «Код» barcode header: %v", err)
+	}
+	if len(items) == 0 || items[0].Barcode != "0460001234567" {
+		t.Fatalf("barcode under «Код» header = %+v", items)
 	}
 }

@@ -28,7 +28,8 @@ const tick=()=>new Promise(r=>setTimeout(r,90));
  assert.ok(input8().classList.contains('zero-order-hl'),'Б79: остаток 0 — жёлтый овал в «Заказ»');
  assert.ok(!input9().classList.contains('zero-order-hl'),'Б79: остаток 7 — без овала');
  assert.ok(!d.querySelector('tr[data-row="8"]').className.includes('zero'),'Б79: класс строки не используется');
- // Стандартная подсветка (цвет склада) имеет приоритет над жёлтым овалом.
+ // Стандартная подсветка выбранного поставщика (цвет склада) имеет приоритет над жёлтым овалом.
+ d.getElementById('fltSupplier').value='Поставщик';
  d.getElementById('btnHighlightOrder').click();await tick();
  assert.ok(input8().classList.contains('order-highlighted'),'Б79: стандартная подсветка включилась');
  assert.ok(!input8().classList.contains('zero-order-hl'),'Б79: складской овал вместо жёлтого');

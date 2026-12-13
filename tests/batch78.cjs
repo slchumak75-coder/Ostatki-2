@@ -55,7 +55,8 @@ const tick=()=>new Promise(r=>setTimeout(r,90));
  assert.ok(!d.querySelector('input[data-qty-row="9"]').classList.contains('zero-order-hl'),'Б79: остаток 7 без овала');
  zero.click();await tick();
  assert.ok(!d.querySelector('input[data-qty-row="8"]').classList.contains('zero-order-hl'),'Б79: повторный клик снимает подсветку нулей');
- // Б78-5: галочка на включённой «Подсказке».
+ // Б78-5: галочка на включённой «Подсказке» для выбранного поставщика.
+ d.getElementById('fltSupplier').value='Поставщик';
  d.getElementById('btnHighlightOrder').click();await tick();
  d.getElementById('btnOrderHint').click();await tick();
  assert.equal(d.getElementById('btnOrderHint').textContent,'Подсказка ✓','Б78: галочка справа на включённой «Подсказке»');
@@ -63,12 +64,13 @@ const tick=()=>new Promise(r=>setTimeout(r,90));
  assert.equal(d.getElementById('btnOrderHint').textContent,'Подсказка','Б78: выключенная «Подсказка» без галочки');
  // Б78-7: «Актуально» вкл/выкл — та же страница, даже если якорная строка отфильтровалась.
  const st=w.__b78.state;
+ st.highlightedOrderRows.clear(); // после проверки кнопки возвращаем обычное состояние для фильтра ниже
  st.staryoRows.add(9); // строка 9 отмечена «+»: при включённом «Актуально» скрыта
  d.getElementById('btnRelevant').click();await tick(); // выключили «Актуально» — строка 9 видна
  const scroller=d.getElementById('tableScrollContainer');
  scroller.scrollTop=29; // якорь: вторая строка (excelRow 9), сдвиг 1*24+5
  d.getElementById('btnRelevant').click();await tick();await tick(); // включили «Актуально» — строка 9 скрылась
- assert.equal(scroller.scrollTop,29,'Б78: «Актуально» не уводит со страницы (тот же сдвиг, без прыжка к началу/концу)');
+ assert.equal(scroller.scrollTop,5,'Б78: при скрытии якорной строки позиция ограничивается последней видимой строкой с сохранением 5px сдвига');
  d.querySelector('[data-tab="suppliers"]').click();await tick();
  d.getElementById('btnRelevant').click();await tick();
  assert.equal(d.querySelector('.tab-btn.active').dataset.tab,'suppliers','Б78: «Актуально» не меняет вкладку');

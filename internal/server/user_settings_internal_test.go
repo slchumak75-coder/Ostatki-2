@@ -46,7 +46,7 @@ func TestConfigParamsPersistAndRestore(t *testing.T) {
 	app.SetSaveDir(base)
 	h := app.Handler()
 
-	body := []byte(`{"horizonDays":33,"leadTimeDays":7,"safetyStockPct":12,"budgetCap":5000,"minSupplierOrder":50,"seasonMode":"hybrid","packMultiple":1}`)
+	body := []byte(`{"horizonDays":33,"leadTimeDays":7,"safetyStockPct":12,"budgetCap":5000,"minSupplierOrder":50,"seasonMode":"hybrid","packMultiple":1,"stockBaseSuggestionCount":7}`)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/params", bytes.NewReader(body)))
 	if rec.Code != 200 {
@@ -58,21 +58,22 @@ func TestConfigParamsPersistAndRestore(t *testing.T) {
 	}
 	var saved struct {
 		Params *struct {
-			HorizonDays    int `json:"horizonDays"`
-			SafetyStockPct int `json:"safetyStockPct"`
+			HorizonDays              int `json:"horizonDays"`
+			SafetyStockPct           int `json:"safetyStockPct"`
+			StockBaseSuggestionCount int `json:"stockBaseSuggestionCount"`
 		} `json:"params"`
 	}
 	if err := json.Unmarshal(raw, &saved); err != nil || saved.Params == nil {
 		t.Fatalf("в настройках нет params: %v (%s)", err, raw)
 	}
-	if saved.Params.HorizonDays != 33 || saved.Params.SafetyStockPct != 12 {
+	if saved.Params.HorizonDays != 33 || saved.Params.SafetyStockPct != 12 || saved.Params.StockBaseSuggestionCount != 7 {
 		t.Fatalf("params = %+v", saved.Params)
 	}
 
 	app2 := New(true)
 	app2.SetSaveDir(base)
 	p := app2.preferredParamsLocked()
-	if p.HorizonDays != 33 || p.SafetyStockPct != 12 {
+	if p.HorizonDays != 33 || p.SafetyStockPct != 12 || p.StockBaseSuggestionCount != 7 {
 		t.Fatalf("восстановленная конфигурация = %+v", p)
 	}
 }

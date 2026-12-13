@@ -16,21 +16,42 @@ const items=[
     supplier:'ООО Другой поставщик',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:10,
   },
   {
-    excelRow:10,sku:'MISSING-PIPE',barcode:'',warehouse:'Склад Мир',group:'Трубы',name:'Труба медная гофрированная 20 мм',closingStock:0,
+    excelRow:10,sku:'MISSING-PIPE',barcode:'0460009990001',warehouse:'Склад Мир',group:'Трубы',name:'Труба медная гофрированная 20 мм',closingStock:0,
     supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
   },
   {
-    excelRow:11,sku:'009',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Совсем другое название без текстового совпадения',closingStock:0,
+    excelRow:11,sku:'NO-MATCH',barcode:'0460001111111',warehouse:'Склад Мир',group:'Ключи',name:'Совсем другое название без текстового совпадения',closingStock:0,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
+  },
+  {
+    excelRow:12,sku:'STOCKED',barcode:'0460008888888',warehouse:'Склад Мир',group:'Кабели',name:'Товар с ненулевым остатком',closingStock:3,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:10,
+  },
+  {
+    excelRow:13,sku:'IN-BASE',barcode:'0460007654321',warehouse:'Склад Мир',group:'Кабели',name:'Товар с наличием в базе',closingStock:0,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:10,
+  },
+  {
+    excelRow:14,sku:'UNHIGHLIGHTED',barcode:'0460000000014',warehouse:'Склад Мир',group:'Кабели',name:'Не выделено подсветкой заказа',closingStock:0,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:10,
+  },
+  {
+    excelRow:15,sku:'NO-BARCODE',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Строка без штрихкода',closingStock:0,
     supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
   },
 ];
-const report={fileName:'Тест.xlsx',items,periods:[],params:{},warehouses:[],groups:[],suppliers:[],totalItems:4,overstockItemsCount:0};
+const report={fileName:'Тест.xlsx',items,periods:[],params:{},warehouses:[],groups:[],suppliers:[],totalItems:items.length,overstockItemsCount:0};
 let activeCatalogFileName='previous-base.xlsx';
 const catalog=[
-  {id:1,name:'Кабель медный силовой 3х2,5',vendorCode:'001',priceWholesale:10,warehouseAll:'0',available:false},
-  {id:2,name:'Кабель медный силовой 3х1,5',vendorCode:'009',priceWholesale:13.4,warehouseAll:'3',available:true},
-  {id:3,name:'Кабель медный силовой 3х2,5',vendorCode:'000',priceWholesale:9,warehouseAll:'0',available:false},
-  {id:4,name:'Труба медная 20 мм',vendorCode:'ALT-PIPE',priceWholesale:22,warehouseAll:'3',available:true},
+  {id:1,name:'Кабель медный силовой 3х2,5',vendorCode:'001',barcode:'0460001234567',priceWholesale:10,warehouseAll:'0',available:false},
+  {id:2,name:'Кабель медный силовой 3x2.5',vendorCode:'000-ALT',barcode:'0460007654321',priceWholesale:13.4,warehouseAll:'3',available:true},
+  {id:3,name:'Кабель медный силовой 3х2,5',vendorCode:'000',barcode:'0460001234567',priceWholesale:9,warehouseAll:'0',available:false},
+  {id:4,name:'Труба медная 20 мм',vendorCode:'ALT-PIPE',barcode:'0460000000004',priceWholesale:22,warehouseAll:'3',available:true},
+  {id:5,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-02',barcode:'0460000000005',priceWholesale:13,warehouseAll:'3',available:true},
+  {id:6,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-03',barcode:'0460000000006',priceWholesale:14,warehouseAll:'3',available:true},
+  {id:7,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-04',barcode:'0460000000007',priceWholesale:15,warehouseAll:'3',available:true},
+  {id:8,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-05',barcode:'0460000000008',priceWholesale:16,warehouseAll:'3',available:true},
+  {id:9,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-06',barcode:'0460000000009',priceWholesale:17,warehouseAll:'3',available:true},
 ];
 w.fetch=async(path,options={})=>{
   calls.push({path,options});
@@ -45,22 +66,27 @@ w.fetch=async(path,options={})=>{
   if(path==='api/stock-base/replace'){
     const request=JSON.parse(options.body);
     assert.deepEqual(request,{excelRow:8,catalogId:2});
-    const updated={...report,items:report.items.map(item=>item.excelRow===8?{...item,name:catalog[1].name,sku:catalog[1].vendorCode,barcode:'',purchasePrice:catalog[1].priceWholesale}:item)};
+    const updated={...report,items:report.items.map(item=>item.excelRow===8?{...item,name:catalog[1].name,sku:catalog[1].vendorCode,barcode:catalog[1].barcode,purchasePrice:catalog[1].priceWholesale}:item)};
     return {ok:true,json:async()=>({report:updated})};
+  }
+  if(path==='api/params'){
+    const params=JSON.parse(options.body);
+    report.params=params;
+    return {ok:true,json:async()=>({report:{...report,params}})};
   }
   if(path==='api/properties')return {ok:true,json:async()=>({properties:{},markStocks:{},nomenclature:{}})};
   if(path==='api/column-widths')return {ok:true,json:async()=>({widths:{}})};
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,stockBaseSuggestions,reconcileStockBaseAgainstReport,syncStockSearchControls};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,reconcileStockBaseAgainstReport,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,toggleStockBaseMode,reconcileStockBaseAgainstReport,stockBaseSuggestions,syncStockSearchControls}=w.__stockBase;
+    const {state,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,stockBaseSuggestions,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -68,8 +94,12 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     const baseButton=d.getElementById('btnStockBaseMode');
     const otherButton=d.getElementById('btnStockSearchMode');
     const uploadButton=d.getElementById('btnUploadStockBase');
+    assert.equal(d.getElementById('inpStockBaseSuggestionCount').value,'5','the best-analogs setting defaults to five');
+    assert.equal(state.stockBaseSuggestionCount,5);
+    assert.equal(collectParamsFromUI().stockBaseSuggestionCount,5,'the default count is included in calculation parameters');
     assert.equal(baseButton.textContent,'База');
-    assert.equal(baseButton.previousElementSibling,otherButton,'«База» sits immediately to the right of «Другой склад»');
+    assert.equal(baseButton.previousElementSibling.classList.contains('stock-search-mode-wrap'),true,'the hint button and close control stay grouped together');
+    assert.equal(baseButton.previousElementSibling.firstElementChild,otherButton,'«База» sits to the right of the «Другой склад» group');
     assert.equal(uploadButton.parentElement,d.getElementById('loadMenu'),'the base-upload control lives in the Load dropdown');
     assert.equal(uploadButton.textContent,'Загрузить базу','the upload action keeps its label after a base is saved');
     assert.match(uploadButton.title,/previous-base\.xlsx/,'the loaded base filename is available in the button tooltip');
@@ -94,56 +124,95 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     await toggleStockBaseMode();
     assert.equal(state.stockBaseMode,true);
     assert.ok(otherButton.disabled,'the warehouse hint mode is disabled while base mode is active');
-    const originalReport=state.report;
+    assert.ok(state.stockBaseByBarcode.has('0460001234567'),'catalog barcodes are indexed exactly');
+    assert.equal(state.stockBaseRecords[0].barcode,'0460001234567','catalog rows retain their barcode');
+    state.highlightedOrderRows=new Set([8]);
+    assert.equal(await reconcileStockBaseAgainstReport(),true,'the complete ТД Комплект assortment reconciles');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[8,10,11,12,14],'all ТД Комплект rows with a barcode lacking available exact stock are marked, regardless of order highlight or stock level');
+    refreshStockBasePresentation();
+    assert.ok(!state.stockBaseUnavailableRows.has(9),'rows from other suppliers are never compared');
+    assert.ok(state.stockBaseUnavailableRows.has(12),'rows with nonzero statement stock are also compared');
+    assert.ok(!state.stockBaseUnavailableRows.has(13),'an exact barcode available in the base is accepted');
+    assert.ok(state.stockBaseUnavailableRows.has(14),'unhighlighted ТД Комплект rows are included');
+    assert.ok(d.querySelector('#tableBody [data-stock-row="12"]').classList.contains('stock-base-unavailable'),'a nonzero-stock row is visibly included in the comparison');
+    assert.ok(d.querySelector('#tableBody [data-stock-row="14"]').classList.contains('stock-base-unavailable'),'an unhighlighted row is visibly included in the comparison');
+    assert.ok(!state.stockBaseUnavailableRows.has(15),'rows without a barcode cannot be compared exactly and are not guessed by name');
+    const originalReport=state.report,originalHighlights=new Set(state.highlightedOrderRows);
     const syntheticItems=Array.from({length:512},(_,index)=>({
-      excelRow:1000+index,sku:`SYN-${index}`,name:`ЭкспериментальныйКлюч${index%32}`,
-      supplier:'ООО "ТД Комплект"',
+      excelRow:1000+index,sku:`SYN-${index}`,barcode:`SYN-BAR-${index%32}`,name:`ЭкспериментальныйКлюч${index%32}`,
+      closingStock:index%2?7:0,supplier:'ООО "ТД Комплект"',
     }));
-    syntheticItems.push({excelRow:9999,sku:'OTHER',name:'Позиция другого поставщика',supplier:'ООО Другой'});
+    syntheticItems.push({excelRow:9999,sku:'OTHER',barcode:'SYN-OTHER',name:'Позиция другого поставщика',closingStock:0,supplier:'ООО Другой'});
     state.stockBaseMatchCache.clear();
     state.report={...originalReport,items:syntheticItems};
+    state.highlightedOrderRows.clear();
     let reconciliationYielded=false;
     const uiTimer=setTimeout(()=>{reconciliationYielded=true;},0);
     assert.equal(await reconcileStockBaseAgainstReport(),true,'large catalog comparison completes');
     clearTimeout(uiTimer);
     assert.ok(reconciliationYielded,'long comparisons yield to the UI instead of blocking it');
-    assert.equal(state.stockBaseUnavailableRows.size,512,'only ТД Комплект rows participate in the large comparison');
-    assert.equal(state.stockBaseMatchCache.size,32,'fuzzy scores are cached by normalized name, not recalculated for every SKU');
-    state.report=originalReport;
+    assert.equal(state.stockBaseUnavailableRows.size,512,'all ТД Комплект rows participate, independent of highlight and statement stock');
+    assert.equal(state.stockBaseMatchCache.size,32,'exact barcode lookup results are cached by normalized barcode');
+    state.report=originalReport;state.highlightedOrderRows=originalHighlights;
     assert.equal(await reconcileStockBaseAgainstReport(),true,'the original statement can be reconciled again');
-    assert.ok(d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'),'the warehouse hint mode is visually dimmed');
+    refreshStockBasePresentation();
+    assert.ok(d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'),'the warehouse hint mode indicates that base comparison is active');
     const nameCell=d.querySelector('#tableBody [data-stock-row="8"]');
     assert.ok(nameCell.classList.contains('stock-base-unavailable'),'unavailable nomenclature is highlighted for ТД Комплект');
     const pop=d.getElementById('warehouseStockPopover');
     const otherSupplierCell=d.querySelector('#tableBody [data-stock-row="9"]');
     assert.ok(otherSupplierCell,'the non-ТД Комплект statement row remains visible');
     assert.ok(!otherSupplierCell.classList.contains('stock-base-unavailable'),'other suppliers are excluded from base comparison');
-    assert.ok(state.stockBaseUnavailableRows.has(11),'a matching article code cannot replace a non-matching name');
+    assert.ok(state.stockBaseUnavailableRows.has(11),'an exact barcode miss is unavailable even when no name analogue exists');
     otherSupplierCell.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     d.querySelector('#tableBody [data-stock-row="11"] [data-edit-name="11"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
-    assert.ok(pop.classList.contains('hidden'),'no popup appears when the only possible key is the article code');
+    assert.ok(pop.classList.contains('hidden'),'no popup appears when no name analogue meets the threshold');
 
     const percentInput=d.getElementById('stockSimilarityPercent');
-    assert.match(percentInput.title,/сверка базы/i,'the percentage control says base matching uses names only');
+    assert.match(percentInput.title,/штрихкоду/i,'the percentage control explains that availability is verified by exact barcode');
     const setPercent=value=>{percentInput.value=String(value);percentInput.dispatchEvent(new w.Event('input',{bubbles:true}));};
-    assert.ok(state.stockBaseUnavailableRows.has(10),'a match equal to the threshold is excluded');
+    assert.ok(state.stockBaseUnavailableRows.has(10),'barcode availability is independent of the name threshold');
     state.stockSimilarityPercent=79;
     const aboveThreshold=stockBaseSuggestions(items[2]);
-    assert.equal(aboveThreshold.items.length,1,'a name match strictly above the threshold is offered');
+    assert.equal(aboveThreshold.items.length,1,'a name analogue strictly above the threshold is offered');
+    assert.equal(aboveThreshold.total,1);
     assert.equal(aboveThreshold.items[0].score,80);
     state.stockSimilarityPercent=80;
     setPercent(79);
     await waitForReconcile();
-    assert.ok(!state.stockBaseUnavailableRows.has(10),'lowering the threshold below the 80% match accepts it');
+    assert.ok(state.stockBaseUnavailableRows.has(10),'lowering the threshold does not alter exact barcode availability');
     const fuzzyCell=d.querySelector('#tableBody [data-stock-row="10"]');
     fuzzyCell.querySelector('[data-edit-name="10"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
-    assert.ok(pop.classList.contains('hidden'),'no base suggestion is shown when the row is not unavailable');
+    assert.ok(!pop.classList.contains('hidden'),'a fuzzy name analogue appears below the configured threshold');
+    assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,1);
     setPercent(80);
     await waitForReconcile();
-    assert.ok(state.stockBaseUnavailableRows.has(10),'a match equal to the 80% threshold remains excluded');
+    assert.ok(state.stockBaseUnavailableRows.has(10),'a name threshold change cannot override a missing exact barcode');
     d.querySelector('#tableBody [data-stock-row="10"] [data-edit-name="10"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
-    assert.ok(pop.classList.contains('hidden'),'if no match is strictly above the threshold, nothing is shown');
+    assert.ok(pop.classList.contains('hidden'),'a name analogue equal to the threshold is excluded');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0,'below-threshold candidates are never selectable');
+
+    const suggestionCountInput=d.getElementById('inpStockBaseSuggestionCount');
+    const allMainSuggestions=stockBaseSuggestions(items[0]);
+    assert.equal(allMainSuggestions.total,6,'the total count includes matches beyond the display limit');
+    assert.equal(allMainSuggestions.items.length,5,'the default setting shows five best analogues');
+    const paramsCallsBefore=calls.filter(call=>call.path==='api/params').length;
+    const setSuggestionCount=async value=>{
+      suggestionCountInput.value=String(value);
+      suggestionCountInput.dispatchEvent(new w.Event('input',{bubbles:true}));
+      suggestionCountInput.dispatchEvent(new w.Event('change',{bubbles:true}));
+      await new Promise(resolve=>setTimeout(resolve,300));
+    };
+    await setSuggestionCount(2);
+    assert.equal(state.stockBaseSuggestionCount,2);
+    assert.equal(stockBaseSuggestions(items[0]).items.length,2,'the saved count limits visible analogues');
+    const savedCount2=calls.filter(call=>call.path==='api/params').at(-1);
+    assert.ok(savedCount2,'changing the best-analogs count is saved through the parameters endpoint');
+    assert.equal(JSON.parse(savedCount2.options.body).stockBaseSuggestionCount,2);
+    await setSuggestionCount(6);
+    assert.equal(state.stockBaseSuggestionCount,6);
+    assert.equal(stockBaseSuggestions(items[0]).items.length,6);
+    assert.ok(calls.filter(call=>call.path==='api/params').length>=paramsCallsBefore+2);
 
     const currentOtherSupplierCell=d.querySelector('#tableBody [data-stock-row="9"]');
     currentOtherSupplierCell.querySelector('[data-edit-name="9"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
@@ -153,14 +222,19 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     input.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'hover opens the base comparison suggestions');
     assert.match(pop.textContent,/Нет в наличии по базе/);
+    assert.match(pop.textContent,/Всего 6 вариантов/,'the option count is the total number of matches');
+    assert.match(pop.textContent,/Показаны 6 лучших/);
     const choices=[...pop.querySelectorAll('[data-stock-base-product]')];
-    assert.deepEqual(choices.map(button=>Number(button.dataset.stockBaseProduct)),[2],'zero-stock catalog rows are never suggested');
-    choices[0].click();
+    assert.equal(choices.length,6,'the configured limit controls how many best analogues are rendered');
+    const replacement=choices.find(button=>Number(button.dataset.stockBaseProduct)===2);
+    assert.ok(replacement,'the available replacement is suggested while zero-stock matches are excluded');
+    replacement.click();
     await wait();
+    await waitForReconcile();
     assert.equal(calls.filter(call=>call.path==='api/stock-base/replace').length,1);
-    assert.equal(state.rowMap.get(8).name,'Кабель медный силовой 3х1,5');
-    assert.equal(state.rowMap.get(8).sku,'009');
-    assert.equal(state.rowMap.get(8).barcode,'','changing the article clears its old barcode');
+    assert.equal(state.rowMap.get(8).name,'Кабель медный силовой 3x2.5');
+    assert.equal(state.rowMap.get(8).sku,'000-ALT');
+    assert.equal(state.rowMap.get(8).barcode,'0460007654321','replacement updates the barcode to the selected catalog item');
     assert.equal(state.rowMap.get(8).purchasePrice,13.4);
     assert.ok(!d.querySelector('#tableBody [data-stock-row="8"]').classList.contains('stock-base-unavailable'),'matched in-stock replacement is no longer red');
     assert.ok(state.hasUnsavedChanges,'replacement marks the statement as modified');
@@ -168,6 +242,12 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     baseButton.click();
     assert.equal(state.stockBaseMode,false);
     assert.ok(!d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'));
+
+    prepareStockBaseCatalog(catalog.map(item=>({...item,barcode:''})));
+    await toggleStockBaseMode();
+    assert.equal(state.stockBaseMode,true,'a catalog without barcode columns still allows base comparison mode');
+    assert.match(d.getElementById('toast').textContent,/в базе нет заполненных штрихкодов.*точные совпадения не определены/i,'the interface warns when exact barcode matching is unavailable');
+    baseButton.click();
 
     const selectedFile=new w.File(['XLSX'], 'custom.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     await w.__stockBase.uploadStockBaseFile(selectedFile);

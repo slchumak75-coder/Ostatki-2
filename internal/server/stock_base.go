@@ -421,12 +421,7 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 	}
 	sub.CurrentSKU = vendorCode
 	sub.CurrentPrice = selected.PriceWholesale
-	if vendorCode == sub.OriginalSKU {
-		sub.CurrentBarcode = sub.OriginalBarcode
-	} else {
-		// Штрихкод относится к прежнему артикулу и не должен оставаться у замены.
-		sub.CurrentBarcode = ""
-	}
+	sub.CurrentBarcode = strings.TrimSpace(selected.Barcode)
 	barcode := sub.CurrentBarcode
 	if sub.CurrentSKU == sub.OriginalSKU && sub.CurrentPrice == sub.OriginalPrice && sub.CurrentBarcode == sub.OriginalBarcode {
 		delete(stockBaseSubstitutions, row)

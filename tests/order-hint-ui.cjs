@@ -31,7 +31,8 @@ assert.ok(d.getElementById('btnHighlightZero'),'Б78: кружок «0» вну�
  badge.click();await tick();
  assert.equal(badge.getAttribute('aria-pressed'),'false');
  assert.match(d.getElementById('toast').textContent,/Сначала включите/);
- // Включаем подсветку заказа, затем «Подсказку».
+ // Включаем подсветку заказа для выбранного поставщика, затем «Подсказку».
+ d.getElementById('fltSupplier').value='Поставщик';
  d.getElementById('btnHighlightOrder').click();await tick();
  badge.click();await tick();
  assert.equal(badge.getAttribute('aria-pressed'),'true');

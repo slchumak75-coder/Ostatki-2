@@ -91,7 +91,8 @@ type ForecastParams struct {
 	AdaptiveSafetySLA bool    `json:"adaptiveSafetySLA"` // Адаптивный страховой запас по матрице ABC-XYZ
 	BudgetCap         float64 `json:"budgetCap"`         // Лимит бюджета закупки в руб. (0 = без ограничения)
 	MinSupplierOrder  float64 `json:"minSupplierOrder"`  // Порог минимального заказа поставщику в руб. (для контроля рентабельности)
-	PackMultiple      int     `json:"packMultiple"`      // Минимальная кратность заказа (1 = поштучно)
+	PackMultiple             int `json:"packMultiple"`             // Минимальная кратность заказа (1 = поштучно)
+	StockBaseSuggestionCount int `json:"stockBaseSuggestionCount"` // Максимум аналогов в подсказке базы (всего вариантов)
 }
 
 // DefaultParams возвращает оптимальные параметры сборки «Вариант 4» по умолчанию.
@@ -116,7 +117,8 @@ func DefaultParams() ForecastParams {
 		AdaptiveSafetySLA:    true,
 		BudgetCap:            0,
 		MinSupplierOrder:     50.0,
-		PackMultiple:         1,
+		PackMultiple:             1,
+		StockBaseSuggestionCount: 5,
 	}
 }
 
