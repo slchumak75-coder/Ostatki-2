@@ -48,6 +48,7 @@
     stockBaseByBarcode: new Map(),
     stockBaseMatchCache: new Map(),
     stockBaseUnavailableRows: new Set(),
+    stockBaseReplacements: {},
     stockBaseSuggestionCount: 5,
     stockSimilarityPercent: 80,
     stockSearchMode: 'other',
@@ -1230,6 +1231,7 @@
     state.stockBaseMode=false;
     state.stockBaseLoading=false;
     state.stockBaseUnavailableRows.clear();
+    state.stockBaseReplacements={};
     state.report = null;
     state.overstockExportRows = [];
     window.SalesCharts?.update(null);
@@ -1331,6 +1333,7 @@
     state.report = env.report || null;
     state.supplierOriginals = env.supplierOriginals || {};
     state.nameOverrides = env.nameOverrides || {};
+    state.stockBaseReplacements = env.stockBaseReplacements || {};
     window.SalesCharts?.update(state.report);
 
     el('btnSaveInPlace')?.classList.toggle('hidden', !state.canSaveInPlace);
@@ -2117,6 +2120,12 @@
     return '';
   }
 
+  function stockBaseReplacementMark(excelRow) {
+    return state.stockBaseReplacements?.[excelRow]
+      ? '<span class="stock-base-replaced-mark" aria-label="Товар заменён">✓</span>'
+      : '';
+  }
+
   function buildTableRowHTML(it, index) {
     const isSelected = it.excelRow === state.selectedExcelRow;
     const hasAutoOrder = it.autoOrderQty > 0;
@@ -2159,7 +2168,7 @@
       <td class="wh-cell${whCellTintClass(it.warehouse)}" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
       <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
       <td class="sku-cell"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — копировать)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — копировать)">${esc(it.barcode || '')}</span></td>
-      <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
+      <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><div class="name-cell-content"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${stockBaseReplacementMark(it.excelRow)}</div>${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
       <td class="num-col col-5digits">${fmtInt(it.sumSalesLast12M)}</td>
@@ -2764,25 +2773,51 @@
     ['ун','универсальный'],['унив','универсальный'],['универс','универсальный'],['универсальный','универсальный'],['универсальная','универсальный'],
     ['бел','белый'],['белый','белый'],['белая','белый'],['белое','белый'],
     ['прозр','прозрачный'],['прозрачный','прозрачный'],['черн','черный'],['черный','черный'],
-    ['санит','санитарный'],['санитарный','санитарный'],['нейтр','нейтральный'],['нейтральный','нейтральный']
+    ['санит','санитарный'],['санитарный','санитарный'],['нейтр','нейтральный'],['нейтральный','нейтральный'],
+    ['мет','металл'],['метал','металл'],['металл','металл'],['металла','металл'],['металлу','металл'],['металлом','металл'],
+    ['металлический','металл'],['металлическая','металл'],['металлическое','металл'],['металлического','металл'],['металлической','металл'],['металлическому','металл']
   ]);
-  const stockIgnoredWords=new Set(['и','в','на','с','из','по','от','для','без','мл','л','мм','см','м','г','кг','шт']);
+  const stockIgnoredWords=new Set(['и','в','на','с','из','по','от','для','без','к','мл','л','мм','см','м','г','кг','шт']);
+  const stockPackagingWordPrefixes=['пластик','пакет','тар','ведр','зип','лок','упаковк','коробк','контейнер','картон'];
+  const stockPackagingWords=new Set(['уп','карт']);
+  const stockDimensionPattern=/^\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)+$/u;
+  const stockDimensionWithUnitPattern=/^(\d+(?:\.\d+)?)(мм|mm|см|cm|м|m)$/u;
+  const stockDimensionUnits=new Map([['мм','mm'],['mm','mm'],['см','cm'],['cm','cm'],['м','m'],['m','m']]);
+  function isStockPackagingWord(word){
+    return stockPackagingWords.has(word)||stockPackagingWordPrefixes.some(prefix=>word.startsWith(prefix));
+  }
   function stockNameSignature(value){
-    const normalized=String(value||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[×х]/g,'x').replace(/(\d),(?=\d)/g,'$1.');
-    // Ignore alphabetic Latin words (brands, etc.), not mixed model codes or dimensions.
-    const parts=(normalized.match(/[\p{L}\p{N}]+(?:[.]\d+)?/gu)||[]).filter(word=>!/^[a-z]+$/.test(word)).map(word=>stockWordAliases.get(word)||word).filter(word=>!stockIgnoredWords.has(word));
-    return {name:[...new Set(parts)].sort().join(' '),tokens:new Set(parts.filter(word=>!/^\d/.test(word)))};
+    const normalized=String(value||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[×х*]/g,'x').replace(/(\d),(?=\d)/g,'$1.').replace(/(\d)\s*x\s*(?=\d)/gu,'$1x');
+    const parts=normalized.match(/(?:\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)+|[\p{L}\p{N}]+(?:[.]\d+)?)/gu)||[];
+    const canonicalParts=parts.map(word=>stockWordAliases.get(word)||word);
+    const nameParts=canonicalParts.filter(word=>!/^[a-z]+$/.test(word)&&!stockIgnoredWords.has(word));
+    const tokens=new Set();
+    for(let i=0;i<canonicalParts.length;i++){
+      const word=canonicalParts[i];
+      if(/^[a-z]+$/.test(word)||stockIgnoredWords.has(word)||isStockPackagingWord(word))continue;
+      if(stockDimensionPattern.test(word)){tokens.add(word);continue;}
+      const attachedUnit=word.match(stockDimensionWithUnitPattern);
+      if(attachedUnit){tokens.add(`${attachedUnit[1]}${stockDimensionUnits.get(attachedUnit[2])}`);continue;}
+      if(/^\d+(?:\.\d+)?$/u.test(word)){
+        const unit=stockDimensionUnits.get(canonicalParts[i+1]);
+        if(unit)tokens.add(`${word}${unit}`);
+        continue;
+      }
+      if(!/^\d/u.test(word))tokens.add(word);
+    }
+    return {name:[...new Set(nameParts)].sort().join(' '),tokens};
   }
   function stockNameScore(a,b){
     if(!a.name || !b.name)return 0;if(a.name===b.name)return 100;
-    // Order-independent textual overlap. Volumes and dimensions remain visible
-    // but are not a prerequisite for finding a possible alternative product.
+    // Exact product dimensions improve ranking. Package size/type and Latin brands
+    // do not define the product, so they are excluded from the comparison tokens.
     const remaining=new Set(b.tokens);let overlap=0;
     for(const token of a.tokens)if(remaining.delete(token))overlap++;
     for(const token of a.tokens){
-      if(b.tokens.has(token))continue;
+      if(b.tokens.has(token)||/^\d/u.test(token))continue;
       let match=null;
       for(const other of remaining){
+        if(/^\d/u.test(other))continue;
         if(Math.min(token.length,other.length)>=4&&(token.startsWith(other)||other.startsWith(token))){match=other;break;}
       }
       if(match){remaining.delete(match);overlap+=0.9;}
@@ -2908,15 +2943,19 @@
     },delay);
   }
   function stockBaseSuggestions(item){
-    const signature=stockNameSignature(item.name),records=stockBaseNameCandidates(signature),matched=[];
+    const barcode=normalizeStockBarcode(item?.barcode);
+    const sources=barcode?state.stockBaseByBarcode.get(barcode)||[]:[];
+    const source=sources.find(record=>record.signature?.name)||sources[0]||null;
+    if(!source||!source.signature?.name)return {source,items:[],total:0};
+    const signature=source.signature,records=stockBaseNameCandidates(signature),matched=[];
     for(const record of records){
-      if(!record.available||!String(record.name||'').trim())continue;
+      if(record===source||normalizeStockBarcode(record.barcode)===barcode||!record.available||!String(record.name||'').trim())continue;
       const score=stockNameScore(signature,record.signature);
       if(score>state.stockSimilarityPercent)matched.push({...record,score});
     }
     matched.sort((a,b)=>b.score-a.score || String(a.name).localeCompare(String(b.name),'ru') || String(a.vendorCode).localeCompare(String(b.vendorCode),'ru'));
     const limit=normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount);
-    return {items:matched.slice(0,limit),total:matched.length};
+    return {source,items:matched.slice(0,limit),total:matched.length};
   }
   function positionWarehouseStockPopover(anchor,pop,{preferRight=false}={}){
     const viewport=window.visualViewport;
@@ -2941,15 +2980,23 @@
     const suggestions=stockBaseSuggestions(item),pop=el('warehouseStockPopover');
     pop.dataset.stockBaseSourceRow=String(row);pop.classList.add('stock-base-popover');
     const choices=suggestions.items.map((candidate,index)=>`<tr><td><button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="Подменить на этот товар; совпадение ${candidate.score}%"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>Артикул: ${esc(candidate.vendorCode||'—')} · Штрихкод: ${esc(candidate.barcode||'—')} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · Совпадение: ${candidate.score}%</small></button></td><td>${esc(candidate.warehouseAll||'—')}</td></tr>`).join('');
+    const sourceProblem=!suggestions.source
+      ? `Штрихкод ${String(item.barcode||'').trim()||'—'} не найден в базе.`
+      : !suggestions.source.signature?.name
+        ? 'У товара, найденного по штрихкоду, в базе нет названия.'
+        : '';
     const summary=suggestions.items.length
       ? `Всего ${suggestions.total} вариантов. Показаны ${suggestions.items.length} лучших (настройка — ${normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount)}). Выбор обновит штрихкод, артикул, название и цену.`
-      : `Совпадений выше порога ${state.stockSimilarityPercent}% не найдено.`;
+      : sourceProblem||`Совпадений выше порога ${state.stockSimilarityPercent}% не найдено.`;
     const options=suggestions.items.length
       ? `<table class="stock-base-options"><thead><tr><th>Товар</th><th>Наличие</th></tr></thead><tbody>${choices}</tbody></table>`
-      : `<p class="stock-base-empty">Проверьте название или снизьте порог сходства, чтобы увидеть подходящие аналоги.</p>`;
-    pop.innerHTML=`<strong>Нет в наличии по базе</strong><div class="stock-base-query">${esc(item.name)}</div><div class="stock-match-note">${summary}</div>${options}`;
+      : `<p class="stock-base-empty">${sourceProblem?'Подобрать аналоги нельзя без названия товара из базы. Проверьте штрихкод или загрузите подходящую базу.':'Проверьте базу или снизьте порог сходства, чтобы увидеть подходящие аналоги.'}</p>`;
+    const sourceLabel=suggestions.source?.name
+      ? `<div class="stock-base-query">${esc(suggestions.source.name)}</div>`
+      : `<div class="stock-base-query">Штрихкод: ${esc(item.barcode||'—')}</div>`;
+    pop.innerHTML=`<strong>Нет в наличии по базе</strong>${sourceLabel}<div class="stock-match-note">${summary}</div>${options}`;
     pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
-    positionWarehouseStockPopover(anchor,pop,{preferRight:true});
+    positionWarehouseStockPopover(anchor,pop);
   }
   function renderStockBaseStatus(){
     const target=el('stockBaseStatus');if(!target)return;
@@ -3439,7 +3486,7 @@
               <td class="wh-cell" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
               <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
               <td class="sku-cell">${esc(it.sku)}</td>
-              <td class="name-cell${state.stockBaseMode&&state.stockBaseUnavailableRows.has(Number(it.excelRow))?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover">${esc(it.name)}</td>
+              <td class="name-cell${state.stockBaseMode&&state.stockBaseUnavailableRows.has(Number(it.excelRow))?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover">${esc(it.name)}${stockBaseReplacementMark(it.excelRow)}</td>
               <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
               <td class="sup-cell" title="${esc(it.supplier)}">${esc(it.supplier || '')}</td>
               <td class="num-col col-5digits">${fmtInt(it.sumSalesLast12M)}</td>

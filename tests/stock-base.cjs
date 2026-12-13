@@ -47,6 +47,7 @@ const catalog=[
   {id:2,name:'Кабель медный силовой 3x2.5',vendorCode:'000-ALT',barcode:'0460007654321',priceWholesale:13.4,warehouseAll:'3',available:true},
   {id:3,name:'Кабель медный силовой 3х2,5',vendorCode:'000',barcode:'0460001234567',priceWholesale:9,warehouseAll:'0',available:false},
   {id:4,name:'Труба медная 20 мм',vendorCode:'ALT-PIPE',barcode:'0460000000004',priceWholesale:22,warehouseAll:'3',available:true},
+  {id:20,name:'Труба медная гофрированная 20 мм',vendorCode:'NO-MATCH-PIPE',barcode:'0460009990001',priceWholesale:20,warehouseAll:'0',available:false},
   {id:5,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-02',barcode:'0460000000005',priceWholesale:13,warehouseAll:'3',available:true},
   {id:6,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-03',barcode:'0460000000006',priceWholesale:14,warehouseAll:'3',available:true},
   {id:7,name:'Кабель медный силовой 3х2,5',vendorCode:'ALT-04',barcode:'0460000000007',priceWholesale:15,warehouseAll:'3',available:true},
@@ -67,7 +68,7 @@ w.fetch=async(path,options={})=>{
     const request=JSON.parse(options.body);
     assert.deepEqual(request,{excelRow:8,catalogId:2});
     const updated={...report,items:report.items.map(item=>item.excelRow===8?{...item,name:catalog[1].name,sku:catalog[1].vendorCode,barcode:catalog[1].barcode,purchasePrice:catalog[1].priceWholesale}:item)};
-    return {ok:true,json:async()=>({report:updated})};
+    return {ok:true,json:async()=>({report:updated,stockBaseReplacements:{8:true}})};
   }
   if(path==='api/params'){
     const params=JSON.parse(options.body);
@@ -79,14 +80,14 @@ w.fetch=async(path,options={})=>{
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,reconcileStockBaseAgainstReport,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,reconcileStockBaseAgainstReport,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,stockBaseSuggestions,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
+    const {state,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -168,7 +169,8 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(pop.classList.contains('hidden'),'another supplier does not open the base popup');
     d.querySelector('#tableBody [data-stock-row="11"] [data-edit-name="11"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'hovering a red unavailable row always opens the base popup');
-    assert.match(pop.textContent,/совпадений выше порога 80% не найдено/i,'the popup explains when no analogue passes the threshold');
+    assert.equal(pop.dataset.placement,'left','base suggestions appear left of the nomenclature, like warehouse suggestions');
+    assert.match(pop.textContent,/штрихкод 0460001111111 не найден в базе/i,'without an exact base barcode match, the report name is not used to guess analogues');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0);
     const defaultNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
     defaultNameInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
@@ -180,33 +182,105 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.match(percentInput.title,/штрихкоду/i,'the percentage control explains that availability is verified by exact barcode');
     const setPercent=value=>{percentInput.value=String(value);percentInput.dispatchEvent(new w.Event('input',{bubbles:true}));};
     assert.ok(state.stockBaseUnavailableRows.has(10),'barcode availability is independent of the name threshold');
-    state.stockSimilarityPercent=79;
+    state.stockSimilarityPercent=0;
+    const allPipeMatches=stockBaseSuggestions(items[2]);
+    assert.equal(allPipeMatches.items.length,1,'the one matching pipe candidate is identified');
+    const pipeMatchScore=allPipeMatches.items[0].score;
+    assert.ok(pipeMatchScore>0);
+    state.stockSimilarityPercent=pipeMatchScore-1;
     const aboveThreshold=stockBaseSuggestions(items[2]);
     assert.equal(aboveThreshold.items.length,1,'a name analogue strictly above the threshold is offered');
     assert.equal(aboveThreshold.total,1);
-    assert.equal(aboveThreshold.items[0].score,80);
-    state.stockSimilarityPercent=80;
-    setPercent(79);
+    assert.equal(aboveThreshold.items[0].score,pipeMatchScore);
+    setPercent(pipeMatchScore-1);
     await waitForReconcile();
     assert.ok(state.stockBaseUnavailableRows.has(10),'lowering the threshold does not alter exact barcode availability');
     const fuzzyCell=d.querySelector('#tableBody [data-stock-row="10"]');
     fuzzyCell.querySelector('[data-edit-name="10"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'a fuzzy name analogue appears below the configured threshold');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,1);
-    setPercent(80);
+    setPercent(pipeMatchScore);
     await waitForReconcile();
     assert.ok(state.stockBaseUnavailableRows.has(10),'a name threshold change cannot override a missing exact barcode');
     d.querySelector('#tableBody [data-stock-row="10"] [data-edit-name="10"]').dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'a red row still opens its popup when the only analogue equals the threshold');
-    assert.match(pop.textContent,/совпадений выше порога 80% не найдено/i,'below-threshold candidates are explained but never selectable');
+    assert.match(pop.textContent,new RegExp(`совпадений выше порога ${pipeMatchScore}% не найдено`,'i'),'below-threshold candidates are explained but never selectable');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0,'below-threshold candidates are never selectable');
+    setPercent(80);
+    await waitForReconcile();
+
+    const originalSimilarityPercent=state.stockSimilarityPercent,originalSuggestionCount=state.stockBaseSuggestionCount;
+    const carabinerCatalog=[
+      {id:100,name:'Карабин с вертлюгом тип А 30 мм (100 шт. в пакете) STARFIX',vendorCode:'SM-30-SOURCE',barcode:'4810992026294',warehouseAll:'0',available:false},
+      {id:101,name:'Карабин с вертлюгом тип А 100 мм (25 шт. в пакете) STARFIX',vendorCode:'SM-100',barcode:'4810992083341',warehouseAll:'5',available:true},
+      {id:102,name:'Карабин с вертлюгом тип А 120 мм (25 шт. в пакете) STARFIX',vendorCode:'SM-120',barcode:'4810992083358',warehouseAll:'10 дней',available:true},
+      {id:103,name:'Карабин с вертлюгом тип А 30 мм (100 шт. в пакете) STARFIX',vendorCode:'SM-30',barcode:'4810992083280',warehouseAll:'10 дней',available:true},
+      {id:104,name:'Карабин с вертлюгом тип А 40 мм (100 шт. в пакете) STARFIX',vendorCode:'SM-40',barcode:'4810992083297',warehouseAll:'2',available:true},
+      {id:105,name:'Карабин с вертлюгом тип А 50 мм (100 шт. в пакете) STARFIX',vendorCode:'SM-50',barcode:'4810992083303',warehouseAll:'3',available:true},
+    ];
+    prepareStockBaseCatalog(carabinerCatalog);
+    state.stockSimilarityPercent=50;
+    const carabinerSuggestions=stockBaseSuggestions({barcode:'4810992026294',name:'Название из ведомости не участвует'}).items;
+    assert.equal(carabinerSuggestions.length,5,'all carabiner sizes remain available as lower-scoring alternatives at 50%');
+    assert.equal(carabinerSuggestions[0].id,103,'the exact 30 mm carabiner ranks above other sizes');
+    assert.ok(carabinerSuggestions[0].score>carabinerSuggestions[1].score,'dimension match has a higher percentage than other sizes');
+    assert.ok(carabinerSuggestions.every((candidate,index)=>index===0||carabinerSuggestions[index-1].score>=candidate.score),'stock-base suggestions are sorted by descending match percentage');
+
+    const screwQuery={excelRow:21,barcode:'4810992026294',name:'Саморез мет 3,5*25',supplier:'ООО ТД Комплект'};
+    const screwProductName='Саморез 3.5х25 мм для монтажа ГКЛ к металлу, фосфат';
+    const screwCatalog=[
+      {id:201,name:`${screwProductName} (1000 шт в карт. уп.) STARFIX`,vendorCode:'SMC2-96507-1000',barcode:'4810992026294',warehouseAll:'0',available:false},
+      {id:202,name:`${screwProductName} (200 шт в пластиковой таре) STARFIX`,vendorCode:'SMC2-96507-200',barcode:'4810992026478',warehouseAll:'12',available:true},
+      {id:203,name:`${screwProductName} (100 шт в зип-локе) STARFIX`,vendorCode:'SMC2-96507-100',barcode:'4810992026690',warehouseAll:'8',available:true},
+      {id:204,name:`${screwProductName} (5 кг) STARFIX`,vendorCode:'SMV1-96507-5',barcode:'4810992026195',warehouseAll:'4',available:true},
+      {id:205,name:`${screwProductName} (2.5 кг в пластиковом ведре) STARFIX`,vendorCode:'SMV1-96507-2.5',barcode:'4810992026584',warehouseAll:'2',available:true},
+    ];
+    prepareStockBaseCatalog(screwCatalog);
+    state.stockSimilarityPercent=65;
+    state.stockBaseSuggestionCount=6;
+    const screwSuggestions=stockBaseSuggestions(screwQuery);
+    assert.equal(screwSuggestions.source?.id,201,'the report barcode resolves the full STARFIX 3.5×25 product from the stock base');
+    assert.equal(screwSuggestions.source?.name,screwCatalog[0].name,'the source name comes from the matched base row, not the statement');
+    const unrelatedNameSuggestions=stockBaseSuggestions({...screwQuery,name:'Номенклатура из ведомости не должна влиять на подбор'});
+    assert.equal(unrelatedNameSuggestions.source?.id,201);
+    assert.deepEqual([...unrelatedNameSuggestions.items].map(candidate=>candidate.id).sort(),[...screwSuggestions.items].map(candidate=>candidate.id).sort(),'analogue selection is invariant to the statement description');
+    const noBarcodeSuggestions=stockBaseSuggestions({...screwQuery,barcode:'0000000000000',name:screwCatalog[0].name});
+    assert.equal(noBarcodeSuggestions.source,null,'the statement name is never used as a fallback when the barcode is absent from the base');
+    assert.equal(noBarcodeSuggestions.total,0);
+    const screwTargetSignature=screwSuggestions.source.signature;
+    const screwFirstAnalogue=state.stockBaseRecords.find(candidate=>candidate.id===202);
+    assert.ok(stockNameScore(screwTargetSignature,screwFirstAnalogue.signature)>65,'the matched base name clears the required 65% threshold against other base rows');
+    assert.deepEqual([...screwSuggestions.items].map(candidate=>candidate.barcode).sort(),['4810992026478','4810992026690','4810992026195','4810992026584'].sort(),'all requested in-stock pack variants appear as analogues at 65%');
+    assert.equal(screwSuggestions.total,4);
+    assert.ok(screwSuggestions.items.every(candidate=>candidate.score>65));
+    state.rowMap.set(21,screwQuery);
+    state.stockBaseUnavailableRows.add(21);
+    const screwAnchor=d.createElement('td');
+    screwAnchor.dataset.stockRow='21';
+    screwAnchor.classList.add('stock-base-unavailable');
+    screwAnchor.getBoundingClientRect=()=>({left:500,right:720,top:60,bottom:84,width:220,height:24});
+    d.body.appendChild(screwAnchor);
+    showStockBasePopover(screwAnchor);
+    assert.ok(!pop.classList.contains('hidden'),'the barcode row opens its matching stock-base suggestions');
+    assert.ok(pop.textContent.includes(screwCatalog[0].name),'the popup shows the matched base item as the comparison source');
+    assert.ok(!pop.textContent.includes(screwQuery.name),'the report description is not used as the comparison query');
+    assert.equal(pop.dataset.placement,'left');
+    assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,4);
+    for(const barcode of ['4810992026478','4810992026690','4810992026195','4810992026584'])assert.ok(pop.textContent.includes(barcode),`the popup contains analogue barcode ${barcode}`);
+    screwAnchor.remove();state.rowMap.delete(21);state.stockBaseUnavailableRows.delete(21);pop.classList.add('hidden');pop.setAttribute('aria-hidden','true');
+    prepareStockBaseCatalog(catalog);
+    state.stockSimilarityPercent=originalSimilarityPercent;
+    state.stockBaseSuggestionCount=originalSuggestionCount;
 
     const suggestionCountInput=d.getElementById('inpStockBaseSuggestionCount');
     const allMainSuggestions=stockBaseSuggestions(items[0]);
     assert.equal(allMainSuggestions.total,6,'the total count includes matches beyond the display limit');
     assert.equal(allMainSuggestions.items.length,5,'the default setting shows five best analogues');
-    prepareStockBaseCatalog([...catalog,{id:10,name:'Электрический кабельный',vendorCode:'PREFIX-ALT',barcode:'0460001234510',priceWholesale:19,warehouseAll:'4',available:true}]);
-    assert.ok(stockBaseSuggestions({name:'Электр кабел'}).items.some(candidate=>candidate.id===10),'prefix-equivalent words are indexed as possible analogues, as in «Похожий товар»');
+    prepareStockBaseCatalog([...catalog,
+      {id:10,name:'Электрический кабельный',vendorCode:'PREFIX-ALT',barcode:'0460001234510',priceWholesale:19,warehouseAll:'4',available:true},
+      {id:11,name:'Электр кабел',vendorCode:'PREFIX-SOURCE',barcode:'PREFIX-QUERY',priceWholesale:0,warehouseAll:'0',available:false},
+    ]);
+    assert.ok(stockBaseSuggestions({barcode:'PREFIX-QUERY',name:'Текст из ведомости не участвует'}).items.some(candidate=>candidate.id===10),'base-to-base prefix matches are indexed as possible analogues');
     prepareStockBaseCatalog(catalog);
     const paramsCallsBefore=calls.filter(call=>call.path==='api/params').length;
     const setSuggestionCount=async value=>{
@@ -248,6 +322,9 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.equal(state.rowMap.get(8).sku,'000-ALT');
     assert.equal(state.rowMap.get(8).barcode,'0460007654321','replacement updates the barcode to the selected catalog item');
     assert.equal(state.rowMap.get(8).purchasePrice,13.4);
+    const replacementMark=d.querySelector('#tableBody [data-stock-row="8"] .stock-base-replaced-mark');
+    assert.ok(replacementMark,'successful replacement adds a visible checkmark to nomenclature');
+    assert.equal(replacementMark.textContent,'✓','only the checkmark is shown; no replacement text is appended');
     assert.ok(!d.querySelector('#tableBody [data-stock-row="8"]').classList.contains('stock-base-unavailable'),'matched in-stock replacement is no longer red');
     assert.ok(state.hasUnsavedChanges,'replacement marks the statement as modified');
 

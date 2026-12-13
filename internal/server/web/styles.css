@@ -2807,6 +2807,10 @@ body {
 .stock-base-option-name {display:block;font-weight:600;overflow-wrap:anywhere;}
 .stock-base-option small {margin-top:2px;overflow-wrap:anywhere;}
 .stock-base-empty {margin:8px 0 0;color:var(--text-muted);}
+.name-cell-content {display:flex;align-items:center;gap:4px;min-width:0;width:100%;}
+.name-cell-content .name-edit-input {flex:1 1 auto;width:0;min-width:0;}
+.stock-base-replaced-mark {display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px;margin-left:4px;border-radius:50%;background:#e5f1e8;color:#2f6843;font-size:12px;font-weight:800;line-height:1;vertical-align:middle;}
+.name-cell-content .stock-base-replaced-mark {margin-left:0;}
 #itemsTable td.name-cell.stock-base-unavailable,
 #overstockTable td.name-cell.stock-base-unavailable {color:#b3261e !important;font-weight:700;}
 .stock-mode-controls {display:inline-flex;align-items:center;flex:0 0 auto;gap:6px;white-space:nowrap;}

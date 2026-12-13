@@ -131,6 +131,9 @@ func TestStockBaseReplaceUpdatesBarcodeAndSupportsHistory(t *testing.T) {
 	if !foundReportItem {
 		t.Fatalf("replacement row %d missing from response report", target.ExcelRow)
 	}
+	if !env.StockBaseReplacements[target.ExcelRow] {
+		t.Fatalf("replacement state did not mark row %d as substituted: %+v", target.ExcelRow, env.StockBaseReplacements)
+	}
 	parsed, err := xlsx.ParseBytes(app.rawXLSX, "replaced.xlsx")
 	if err != nil {
 		t.Fatalf("updated source workbook is invalid: %v", err)
@@ -183,6 +186,38 @@ func TestStockBaseReplaceUpdatesBarcodeAndSupportsHistory(t *testing.T) {
 		t.Fatalf("undo did not restore original XLSX cells")
 	}
 
+	applyHistory(after)
+	assertReplaced(app.wb.Items)
+
+	// A name-only replacement also needs a visible marker, even when its SKU,
+	// barcode and price happen to equal the values already in the statement.
+	applyHistory(before)
+	app.stockBaseMu.Lock()
+	app.stockBaseItems = append(app.stockBaseItems, xlsx.StockBaseItem{
+		ID: 14, Name: "Альтернативное название того же товара", VendorCode: target.SKU,
+		Barcode: barcode, PriceWholesale: target.PurchasePrice, WarehouseAll: "1", Available: true,
+	})
+	app.stockBaseMu.Unlock()
+	nameOnlyBody, _ := json.Marshal(stockBaseReplaceRequest{ExcelRow: target.ExcelRow, CatalogID: 14})
+	nameOnlyResponse := httptest.NewRecorder()
+	handler.ServeHTTP(nameOnlyResponse, httptest.NewRequest(http.MethodPost, "/api/stock-base/replace", bytes.NewReader(nameOnlyBody)))
+	if nameOnlyResponse.Code != http.StatusOK {
+		t.Fatalf("name-only replacement: %d %s", nameOnlyResponse.Code, nameOnlyResponse.Body.String())
+	}
+	var nameOnlyEnv stateEnvelope
+	if err := json.Unmarshal(nameOnlyResponse.Body.Bytes(), &nameOnlyEnv); err != nil {
+		t.Fatalf("decode name-only replacement state: %v", err)
+	}
+	if !nameOnlyEnv.StockBaseReplacements[target.ExcelRow] {
+		t.Fatalf("name-only replacement did not mark row %d: %+v", target.ExcelRow, nameOnlyEnv.StockBaseReplacements)
+	}
+	applyHistory(before)
+	app.mu.RLock()
+	stillMarked := app.buildStateEnvelopeLocked().StockBaseReplacements[target.ExcelRow]
+	app.mu.RUnlock()
+	if stillMarked {
+		t.Fatalf("undo retained the stock-base replacement marker for row %d", target.ExcelRow)
+	}
 	applyHistory(after)
 	assertReplaced(app.wb.Items)
 }

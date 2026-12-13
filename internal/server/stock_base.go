@@ -405,8 +405,10 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 			nameOriginals[row] = item.Name
 		}
 	}
+	nameChangedFromOriginal := false
 	if original, tracked := nameOriginals[row]; tracked {
-		if name == original {
+		nameChangedFromOriginal = name != original
+		if !nameChangedFromOriginal {
 			delete(nameOverrides, row)
 		} else {
 			nameOverrides[row] = name
@@ -423,7 +425,8 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 	sub.CurrentPrice = selected.PriceWholesale
 	sub.CurrentBarcode = strings.TrimSpace(selected.Barcode)
 	barcode := sub.CurrentBarcode
-	if sub.CurrentSKU == sub.OriginalSKU && sub.CurrentPrice == sub.OriginalPrice && sub.CurrentBarcode == sub.OriginalBarcode {
+	productFieldsUnchanged := sub.CurrentSKU == sub.OriginalSKU && sub.CurrentPrice == sub.OriginalPrice && sub.CurrentBarcode == sub.OriginalBarcode
+	if productFieldsUnchanged && !nameChangedFromOriginal {
 		delete(stockBaseSubstitutions, row)
 	} else {
 		stockBaseSubstitutions[row] = sub
@@ -507,6 +510,17 @@ func (s *AppServer) stockBaseSubstitutionsCopyLocked() map[int]stockBaseSubstitu
 	out := make(map[int]stockBaseSubstitution, len(s.stockBaseSubstitutions))
 	for row, substitution := range s.stockBaseSubstitutions {
 		out[row] = substitution
+	}
+	return out
+}
+
+func (s *AppServer) stockBaseReplacementRowsCopyLocked() map[int]bool {
+	if len(s.stockBaseSubstitutions) == 0 {
+		return nil
+	}
+	out := make(map[int]bool, len(s.stockBaseSubstitutions))
+	for row := range s.stockBaseSubstitutions {
+		out[row] = true
 	}
 	return out
 }

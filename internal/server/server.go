@@ -101,6 +101,7 @@ type stateEnvelope struct {
 	SupplierOriginals       map[int]string           `json:"supplierOriginals,omitempty"`
 	NameOverrides           map[int]string           `json:"nameOverrides,omitempty"`
 	NameOriginals           map[int]string           `json:"nameOriginals,omitempty"`
+	StockBaseReplacements   map[int]bool             `json:"stockBaseReplacements,omitempty"`
 	SupplierSelectionActive bool                     `json:"supplierSelectionActive"`
 	SelectedSuppliers       []string                 `json:"selectedSuppliers,omitempty"`
 	UIState                 model.SavedUIState       `json:"uiState"`
@@ -148,6 +149,7 @@ func (s *AppServer) buildStateEnvelopeLocked() stateEnvelope {
 		SupplierOriginals:       s.supplierOriginalsCopyLocked(),
 		NameOverrides:           s.nameOverridesCopyLocked(),
 		NameOriginals:           s.nameOriginalsCopyLocked(),
+		StockBaseReplacements:   s.stockBaseReplacementRowsCopyLocked(),
 		SupplierSelectionActive: s.supplierSelectionActive,
 		SelectedSuppliers:       s.sortedSelectedSuppliersLocked(),
 		UIState:                 s.uiState,
