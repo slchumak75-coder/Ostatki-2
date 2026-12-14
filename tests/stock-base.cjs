@@ -36,7 +36,19 @@ const items=[
     supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:10,
   },
   {
-    excelRow:15,sku:'NO-BARCODE',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Строка без штрихкода',closingStock:0,
+    excelRow:15,sku:' SKU-BASE-OUT ',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Строка без штрихкода: артикул без наличия',closingStock:0,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
+  },
+  {
+    excelRow:16,sku:'sku-base-in',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Строка без штрихкода: артикул есть в наличии',closingStock:0,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
+  },
+  {
+    excelRow:17,sku:'SKU-NOT-FOUND',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Строка без штрихкода: артикула нет в базе',closingStock:0,
+    supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
+  },
+  {
+    excelRow:18,sku:'',barcode:'',warehouse:'Склад Мир',group:'Ключи',name:'Строка без штрихкода и артикула',closingStock:0,
     supplier:'ООО "ТД Комплект"',sumSalesLast12M:5,salesSegment:3,monthlySales:[],autoOrderQty:0,finalOrderQty:0,purchasePrice:20,
   },
 ];
@@ -46,6 +58,9 @@ let activeCatalogSavedAt='2026-12-08T14:30:00Z';
 const formattedBaseDate=()=>new Date(activeCatalogSavedAt).toLocaleString('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const catalog=[
   {id:1,name:'Кабель медный силовой 3х2,5',vendorCode:'001',barcode:'0460001234567',priceWholesale:10,warehouseAll:'0',available:false},
+  {id:11,name:'Совпадение по артикулу 001 с наличием',vendorCode:' 001 ',barcode:'',priceWholesale:10,warehouseAll:'3',available:true},
+  {id:12,name:'Артикул без наличия',vendorCode:'sku-base-out',barcode:'',priceWholesale:20,warehouseAll:'0',available:false},
+  {id:13,name:'Артикул с наличием',vendorCode:' SKU-BASE-IN ',barcode:'',priceWholesale:20,warehouseAll:'3',available:true},
   {id:2,name:'Кабель медный силовой 3x2.5',vendorCode:'000-ALT',barcode:'0460007654321',priceWholesale:13.4,warehouseAll:'3',available:true},
   {id:3,name:'Кабель медный силовой 3х2,5',vendorCode:'000',barcode:'0460001234567',priceWholesale:9,warehouseAll:'0',available:false},
   {id:4,name:'Труба медная 20 мм',vendorCode:'ALT-PIPE',barcode:'0460000000004',priceWholesale:22,warehouseAll:'3',available:true},
@@ -151,35 +166,48 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(modeControls.classList.contains('stock-base-active'),'turning on base comparison activates its visible checkmark state');
     assert.ok(otherButton.disabled,'the warehouse hint mode is disabled while base mode is active');
     assert.ok(state.stockBaseByBarcode.has('0460001234567'),'catalog barcodes are indexed exactly');
+    assert.ok(state.stockBaseByArticle.has('SKU-BASE-OUT'),'base vendor_code values are indexed as articles');
     assert.equal(state.stockBaseRecords[0].barcode,'0460001234567','catalog rows retain their barcode');
     state.highlightedOrderRows=new Set([8]);
     assert.equal(await reconcileStockBaseAgainstReport(),true,'the complete ТД Комплект assortment reconciles');
-    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[8,10,11,12,14],'all ТД Комплект rows with a barcode lacking available exact stock are marked, regardless of order highlight or stock level');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[8,10,11,12,14,15,17],'barcode misses and article-only misses without stock are marked, regardless of order highlight or statement stock');
     refreshStockBasePresentation();
     assert.ok(!state.stockBaseUnavailableRows.has(9),'rows from other suppliers are never compared');
     assert.ok(state.stockBaseUnavailableRows.has(12),'rows with nonzero statement stock are also compared');
     assert.ok(!state.stockBaseUnavailableRows.has(13),'an exact barcode available in the base is accepted');
     assert.ok(state.stockBaseUnavailableRows.has(14),'unhighlighted ТД Комплект rows are included');
+    assert.ok(state.stockBaseUnavailableRows.has(8),'an existing barcode remains authoritative even if the article alone matches an available base row');
+    assert.ok(state.stockBaseUnavailableRows.has(15),'a blank statement barcode falls back to a normalized article match');
+    assert.ok(!state.stockBaseUnavailableRows.has(16),'a blank statement barcode is accepted when the article is in stock in the base');
+    assert.ok(state.stockBaseUnavailableRows.has(17),'an article missing from the base is marked unavailable when the barcode is blank');
+    assert.ok(!state.stockBaseUnavailableRows.has(18),'a row with neither barcode nor article is not guessed by name');
+    assert.ok(state.stockBaseMatchCache.has('article:SKU-BASE-OUT'),'article-only stock results are cached under a namespaced article key');
+    assert.ok(state.stockBaseMatchCache.has('article:SKU-BASE-IN'),'available article-only results use the same exact-key cache');
     const originalComparisonScope=state.stockBaseComparisonScope,originalScopeHighlights=new Set(state.highlightedOrderRows);
     state.highlightedOrderRows=new Set([10,12]);
     state.stockBaseComparisonScope=2;comparisonScopeSelect.value='2';state.stockBaseMatchCache.clear();
     assert.equal(await reconcileStockBaseAgainstReport(),true,'highlight-only comparison completes');
     assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[10,12],'scope 2 marks only highlighted ТД Комплект rows');
-    assert.ok(!state.stockBaseMatchCache.has('0460001234567'),'scope 2 skips an unhighlighted zero-stock row');
-    assert.ok(!state.stockBaseMatchCache.has('0460000000014'),'scope 2 skips other unhighlighted rows');
-    assert.ok(state.stockBaseMatchCache.has('0460009990001'),'scope 2 checks the highlighted barcode');
+    assert.ok(!state.stockBaseMatchCache.has('barcode:0460001234567'),'scope 2 skips an unhighlighted zero-stock row');
+    assert.ok(!state.stockBaseMatchCache.has('barcode:0460000000014'),'scope 2 skips other unhighlighted rows');
+    assert.ok(state.stockBaseMatchCache.has('barcode:0460009990001'),'scope 2 checks the highlighted barcode');
     state.stockBaseComparisonScope=3;comparisonScopeSelect.value='3';state.stockBaseMatchCache.clear();
     assert.equal(await reconcileStockBaseAgainstReport(),true,'highlight-plus-zero-stock comparison completes');
-    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[8,10,11,12,14],'scope 3 includes highlighted rows plus unhighlighted zero-stock rows');
-    assert.ok(state.stockBaseMatchCache.has('0460007654321'),'scope 3 also checks an unhighlighted zero-stock row available in the base');
+    assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[8,10,11,12,14,15,17],'scope 3 includes highlighted rows plus unhighlighted zero-stock rows, including article-only matches');
+    assert.ok(state.stockBaseMatchCache.has('barcode:0460007654321'),'scope 3 also checks an unhighlighted zero-stock row available in the base');
     state.stockBaseComparisonScope=originalComparisonScope;comparisonScopeSelect.value=String(originalComparisonScope);state.highlightedOrderRows=originalScopeHighlights;
     assert.equal(await reconcileStockBaseAgainstReport(),true,'the all-items scope is restored');
     const reconciledRows=new Set(state.stockBaseUnavailableRows),reconcileRevision=state.stockBaseReconcileRevision,originalIndexedReport=state.report;
     state.report={...originalIndexedReport,items:originalIndexedReport.items.map(item=>({...item,finalOrderQty:(Number(item.finalOrderQty)||0)+1}))};
-    assert.equal(indexReportItems(state.report),false,'order-only report updates do not invalidate barcode availability');
+    assert.equal(indexReportItems(state.report),false,'order-only report updates do not invalidate exact-key stock availability');
     assert.equal(state.stockBaseReconcileRevision,reconcileRevision,'indexing an order-only refresh does not restart the full base comparison');
     assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[...reconciledRows].sort((a,b)=>a-b),'order-only refreshes preserve the completed base results');
     state.report=originalIndexedReport;indexReportItems(state.report);
+    const barcodeArticleChange={...originalIndexedReport,items:originalIndexedReport.items.map(item=>item.excelRow===8?{...item,sku:'DIFFERENT-ARTICLE'}:item)};
+    assert.equal(indexReportItems(barcodeArticleChange),false,'changing an article does not affect comparison inputs while a statement barcode is present');
+    const articleOnlyChange={...originalIndexedReport,items:originalIndexedReport.items.map(item=>item.excelRow===15?{...item,sku:'DIFFERENT-ARTICLE'}:item)};
+    assert.equal(indexReportItems(articleOnlyChange),true,'changing the article invalidates comparison inputs when the statement barcode is blank');
+    assert.equal(indexReportItems(originalIndexedReport),true,'restoring the original article also invalidates the article-only comparison input');
     const savedSetTimeout=w.setTimeout,savedClearTimeout=w.clearTimeout;let scheduledBaseRefresh=null;
     w.setTimeout=(callback,delay)=>{scheduledBaseRefresh={callback,delay};return 7654;};w.clearTimeout=()=>{};
     scheduleStockBaseReconciliation();
@@ -194,7 +222,10 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.deepEqual([...state.stockBaseUnavailableRows].sort((a,b)=>a-b),[...reconciledRows].sort((a,b)=>a-b),'the quiet refresh replaces cached results atomically');
     assert.ok(d.querySelector('#tableBody [data-stock-row="12"]').classList.contains('stock-base-unavailable'),'a nonzero-stock row is visibly included in the comparison');
     assert.ok(d.querySelector('#tableBody [data-stock-row="14"]').classList.contains('stock-base-unavailable'),'an unhighlighted row is visibly included in the comparison');
-    assert.ok(!state.stockBaseUnavailableRows.has(15),'rows without a barcode cannot be compared exactly and are not guessed by name');
+    assert.ok(state.stockBaseUnavailableRows.has(15),'article-only matches without base stock remain visibly unavailable');
+    assert.ok(!state.stockBaseUnavailableRows.has(16),'article-only matches with available base stock remain accepted');
+    assert.ok(state.stockBaseUnavailableRows.has(17),'missing article-only matches are reported as unavailable');
+    assert.ok(!state.stockBaseUnavailableRows.has(18),'rows with neither barcode nor article are skipped rather than guessed by name');
     const originalReport=state.report,originalHighlights=new Set(state.highlightedOrderRows);
     const syntheticItems=Array.from({length:512},(_,index)=>({
       excelRow:1000+index,sku:`SYN-${index}`,barcode:`SYN-BAR-${index%32}`,name:`ЭкспериментальныйКлюч${index%32}`,
@@ -230,6 +261,10 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(Number.parseFloat(pop.style.width)>=800,'the base popup uses the wider layout for one-line product details');
     assert.match(pop.textContent,/штрихкод 0460001111111 не найден в базе/i,'without an exact base barcode match, the report name is not used to guess analogues');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0);
+    const articleOnlyInput=d.querySelector('#tableBody [data-stock-row="15"] [data-edit-name="15"]');
+    assert.equal(stockBaseSuggestions(items.find(item=>item.excelRow===15)).source?.id,12,'a statement row without a barcode resolves its source from the article column');
+    articleOnlyInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
+    assert.ok(pop.textContent.includes('Артикул без наличия'),'the replacement popup also identifies the exact article match');
     const defaultNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
     defaultNameInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'hovering a red name input shows its base suggestions');
@@ -256,9 +291,9 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     w.setTimeout=savedPopoverSetTimeout;w.clearTimeout=savedPopoverClearTimeout;
 
     const percentInput=d.getElementById('stockSimilarityPercent');
-    assert.match(percentInput.title,/штрихкоду/i,'the percentage control explains that availability is verified by exact barcode');
+    assert.match(percentInput.title,/штрихкоду.*артикулу/i,'the control explains barcode-first matching with an article fallback when the statement barcode is empty');
     const setPercent=value=>{percentInput.value=String(value);percentInput.dispatchEvent(new w.Event('input',{bubbles:true}));};
-    assert.ok(state.stockBaseUnavailableRows.has(10),'barcode availability is independent of the name threshold');
+    assert.ok(state.stockBaseUnavailableRows.has(10),'exact stock availability is independent of the name threshold');
     state.stockSimilarityPercent=0;
     const allPipeMatches=stockBaseSuggestions(items[2]);
     assert.equal(stockBaseSuggestions(items[2]),allPipeMatches,'replacement candidates are calculated once and reused from memory for the same barcode/settings');
@@ -323,9 +358,13 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     const unrelatedNameSuggestions=stockBaseSuggestions({...screwQuery,name:'Номенклатура из ведомости не должна влиять на подбор'});
     assert.equal(unrelatedNameSuggestions.source?.id,201);
     assert.deepEqual([...unrelatedNameSuggestions.items].map(candidate=>candidate.id).sort(),[...screwSuggestions.items].map(candidate=>candidate.id).sort(),'analogue selection is invariant to the statement description');
-    const noBarcodeSuggestions=stockBaseSuggestions({...screwQuery,barcode:'0000000000000',name:screwCatalog[0].name});
-    assert.equal(noBarcodeSuggestions.source,null,'the statement name is never used as a fallback when the barcode is absent from the base');
-    assert.equal(noBarcodeSuggestions.total,0);
+    const barcodeMissSuggestions=stockBaseSuggestions({...screwQuery,barcode:'0000000000000',sku:'SMC2-96507-1000',name:screwCatalog[0].name});
+    assert.equal(barcodeMissSuggestions.source,null,'a nonempty statement barcode remains authoritative and does not fall back to a matching article');
+    assert.equal(barcodeMissSuggestions.total,0);
+    const articleFallbackSuggestions=stockBaseSuggestions({...screwQuery,barcode:'',sku:' SMC2-96507-1000 ',name:'Описание в ведомости не влияет на точный поиск'});
+    assert.equal(articleFallbackSuggestions.source?.id,201,'when the statement barcode is empty, exact normalized vendorCode matching locates the source');
+    assert.deepEqual(articleFallbackSuggestions.items.map(candidate=>candidate.id),screwSuggestions.items.map(candidate=>candidate.id),'article-only rows see the analogues of their exact base source');
+    assert.equal(stockBaseSuggestions({...screwQuery,barcode:'',sku:'UNKNOWN-SKU'}).source,null,'an absent article match stays unresolved');
     const screwTargetSignature=screwSuggestions.source.signature;
     const screwFirstAnalogue=state.stockBaseRecords.find(candidate=>candidate.id===202);
     assert.ok(stockNameScore(screwTargetSignature,screwFirstAnalogue.signature)>65,'the matched base name clears the required 65% threshold against other base rows');
@@ -428,7 +467,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     prepareStockBaseCatalog(catalog.map(item=>({...item,barcode:''})));
     await toggleStockBaseMode();
     assert.equal(state.stockBaseMode,true,'a catalog without barcode columns still allows base comparison mode');
-    assert.match(d.getElementById('toast').textContent,/в базе нет заполненных штрихкодов.*точные совпадения не определены/i,'the interface warns when exact barcode matching is unavailable');
+    assert.match(d.getElementById('toast').textContent,/в базе нет заполненных штрихкодов.*без штрихкода сверяются по артикулу, если он указан/i,'the interface explains the article fallback when the catalog has no barcodes');
     baseButton.click();
 
     const selectedFile=new w.File(['XLSX'], 'custom.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -439,6 +478,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.equal(state.stockBaseFileName,'custom.xlsx');
     assert.equal(state.stockBaseSavedAt,activeCatalogSavedAt,'upload response carries the saved base date into UI state');
     assert.equal(state.stockBaseRecords.length,0,'the previous client-side catalog is discarded after upload');
+    assert.equal(state.stockBaseByArticle.size,0,'the article index is cleared with the previous catalog');
     assert.match(d.getElementById('toast').textContent,/custom\.xlsx.*ТД Комплект/);
     assert.equal(uploadButton.textContent,'Загрузить базу','successful upload does not replace the button label');
     assert.equal(baseStatus.textContent,`База сохранена • ${formattedBaseDate()}`,'upload confirmation includes its date outside the menu item');

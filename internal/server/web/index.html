@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Заказ — Вариант 7.75 • Управление закупками • Рейтинг • SBA</title>
+  <title>Заказ — Вариант 7.76 • Управление закупками • Рейтинг • SBA</title>
   <link rel="icon" type="image/png" href="app-icon.png?v=8" />
   <link rel="stylesheet" href="styles.css?v=4.42" />
 </head>
@@ -32,7 +32,7 @@
         <div class="brand-title-row">
           <h1>Заказ</h1>
           <span class="brand-date" id="brandCurrentDate" title="Текущая дата"></span>
-          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.75</span>
+          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.76</span>
           <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span><span id="stockBaseStatus" role="status" aria-live="polite"></span></span>
         </div>
       </div>
@@ -221,7 +221,7 @@
           <button class="tab-btn tab-beige" data-tab="suppliers" role="tab">
             Заказ <span class="tab-counter" id="cntTabSuppliers">0</span>
           </button>
-          <label class="stock-match-control btn-beige" for="stockSimilarityPercent">Совпадение, % <input id="stockSimilarityPercent" type="text" inputmode="numeric" pattern="[0-9]*" value="80" title="Точное наличие в базе сверяется по штрихкоду; порог сходства названий влияет только на список аналогов. Сходство не гарантирует взаимозаменяемость" /><span class="sim-arrows"><i class="sim-arrow sim-arrow-up" data-sim-step="1" role="button" tabindex="-1" aria-label="Увеличить процент совпадения"></i><i class="sim-arrow sim-arrow-down" data-sim-step="-1" role="button" tabindex="-1" aria-label="Уменьшить процент совпадения"></i></span></label>
+          <label class="stock-match-control btn-beige" for="stockSimilarityPercent">Совпадение, % <input id="stockSimilarityPercent" type="text" inputmode="numeric" pattern="[0-9]*" value="80" title="Точное наличие в базе сверяется по штрихкоду, а если он отсутствует — по артикулу; порог сходства названий влияет только на список аналогов. Сходство не гарантирует взаимозаменяемость" /><span class="sim-arrows"><i class="sim-arrow sim-arrow-up" data-sim-step="1" role="button" tabindex="-1" aria-label="Увеличить процент совпадения"></i><i class="sim-arrow sim-arrow-down" data-sim-step="-1" role="button" tabindex="-1" aria-label="Уменьшить процент совпадения"></i></span></label>
           <span class="stock-mode-controls" role="group" aria-label="Режим подсказок и сверки номенклатуры"><span class="stock-search-mode-wrap"><button type="button" class="btn btn-beige" id="btnStockSearchMode" aria-pressed="false" title="Показать совпадения на других складах">Другой склад</button><button type="button" class="stock-hints-close" id="btnStockHintsOff" title="Отключить подсказки" aria-label="Отключить подсказки" aria-pressed="false">×</button></span><button type="button" class="btn btn-beige" id="btnStockBaseMode" aria-pressed="false" title="Сверить ведомость с загруженной базой товаров ТД Комплект">База</button></span>
         </div>
         <div class="tabs-order-summary">

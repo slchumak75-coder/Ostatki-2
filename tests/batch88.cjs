@@ -8,5 +8,5 @@ assert.ok(nsi.includes('$PROGRAMFILES64')&&nsi.includes('$LOCALAPPDATA\\Programs
 assert.ok(nsi.includes('.ostatki_write_test'),'Б88: проверка записи в папку до копирования');
 assert.ok(nsi.includes('нет прав на запись'),'Б88: понятное объяснение вместо падения');
 const upd=fs.readFileSync('internal/server/update_windows.go','utf8');
-assert.ok(upd.includes('нет прав на запись в папку программы'),'Б88: и помощник обновления называет причину про права');
+assert.ok(upd.includes('папка установки недоступна для записи'),'Б88: помощник обновления объясняет, что папка установки недоступна для записи');
 console.log('BATCH-88: installer escapes Program Files without admin: OK');

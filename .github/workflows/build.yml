@@ -480,6 +480,7 @@ jobs:
           - { suffix: "7.73", theme: islands,  design: "острова+" }
           - { suffix: "7.74", theme: islands,  design: "острова+" }
           - { suffix: "7.75", theme: islands,  design: "острова+" }
+          - { suffix: "7.76", theme: islands,  design: "острова+" }
 
     steps:
       - name: Клонирование репозитория
@@ -540,6 +541,17 @@ jobs:
           path: |
             dist/OstatkiZakupki_Variant_7.75.exe
             dist/OstatkiZakupki_Variant_7.75_Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Публикация артефакта «Вариант 7.76» для скачивания
+        if: matrix.suffix == '7.76'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Variant 7.76 Windows x64
+          path: |
+            dist/OstatkiZakupki_Variant_7.76.exe
+            dist/OstatkiZakupki_Variant_7.76_Setup.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -605,6 +617,9 @@ jobs:
           fi
           if [ "${{ matrix.suffix }}" = "7.75" ]; then
             NOTES_V7X="$NOTES_V7X Релиз 7.75: можно выделять и копировать любой текст интерфейса. Ctrl+C на ячейке артикула копирует артикул и штрихкод вместе; клик по целевой ячейке не затирает буфер; Ctrl+V заменяет оба значения и сохраняет ведущие нули в данных ведомости. При подсветке заказа номенклатура остаётся отсортирована по алфавиту. На кнопке «База» видна галочка, пока включён режим сверки."
+          fi
+          if [ "${{ matrix.suffix }}" = "7.76" ]; then
+            NOTES_V7X="$NOTES_V7X Релиз 7.76: при сверке «База» используется штрихкод, а если он пуст в строке ведомости — точный артикул из столбца «Артикул» (сопоставление с vendor_code базы). Если штрихкод присутствует, он остаётся основным ключом; сравнение по названию для наличия не применяется."
           fi
           gh release delete "variant-${{ matrix.suffix }}" -y || true
           gh release create "variant-${{ matrix.suffix }}" \

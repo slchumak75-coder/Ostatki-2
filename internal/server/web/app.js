@@ -51,6 +51,7 @@
     stockBaseByToken: new Map(),
     stockBaseByTokenPrefix: new Map(),
     stockBaseByBarcode: new Map(),
+    stockBaseByArticle: new Map(),
     stockBaseMatchCache: new Map(),
     stockBaseSuggestionCache: new Map(),
     stockBaseUnavailableRows: new Set(),
@@ -502,16 +503,16 @@
         it._ovSearchLC = `${it.name || ''} ${rawSku} ${it.group || ''} ${it.supplier || ''} ${it.warehouse || ''}`.toLowerCase();
       }
       if (trackStockBaseInputs && isTDKomplektSupplier(it.supplier) && stockBaseRowInComparisonScope(it)) {
-        const barcode = normalizeStockBarcode(it.barcode);
-        if (barcode) nextStockBaseComparisonInputsByRow.set(Number(it.excelRow), barcode);
+        const comparisonKey = stockBaseComparisonKey(it);
+        if (comparisonKey) nextStockBaseComparisonInputsByRow.set(Number(it.excelRow), comparisonKey);
       }
     }
     state.stockSearchProducts=[...products.values()];
     if (!trackStockBaseInputs) return false;
     let comparisonInputsChanged = nextStockBaseComparisonInputsByRow.size !== stockBaseComparisonInputsByRow.size;
     if (!comparisonInputsChanged) {
-      for (const [row, barcode] of nextStockBaseComparisonInputsByRow) {
-        if (stockBaseComparisonInputsByRow.get(row) !== barcode) {
+      for (const [row, comparisonKey] of nextStockBaseComparisonInputsByRow) {
+        if (stockBaseComparisonInputsByRow.get(row) !== comparisonKey) {
           comparisonInputsChanged = true;
           break;
         }
@@ -2898,8 +2899,23 @@
   function normalizeStockBarcode(value){
     return String(value||'').normalize('NFKC').replace(/[\s\u00a0\u200b\ufeff]/gu,'').toUpperCase();
   }
+  function normalizeStockArticle(value){
+    return String(value??'').normalize('NFKC').replace(/[\u200b\ufeff]/gu,'').trim().toUpperCase();
+  }
+  function stockBaseComparisonKey(item){
+    const barcode=normalizeStockBarcode(item?.barcode);
+    if(barcode)return `barcode:${barcode}`;
+    const article=normalizeStockArticle(item?.sku);
+    return article?`article:${article}`:'';
+  }
+  function stockBaseComparisonStatus(item){
+    const barcode=normalizeStockBarcode(item?.barcode);
+    if(barcode)return stockBaseBarcodeStatus(barcode);
+    const article=normalizeStockArticle(item?.sku);
+    return article?stockBaseArticleStatus(article):{found:false,available:false};
+  }
   function prepareStockBaseCatalog(items){
-    const records=[],byName=new Map(),byToken=new Map(),byTokenPrefix=new Map(),byBarcode=new Map();
+    const records=[],byName=new Map(),byToken=new Map(),byTokenPrefix=new Map(),byBarcode=new Map(),byArticle=new Map();
     for(const item of items||[]){
       const record={...item,barcode:String(item.barcode||''),signature:stockNameSignature(item.name)};
       records.push(record);
@@ -2914,8 +2930,10 @@
       }
       const barcode=normalizeStockBarcode(record.barcode);
       if(barcode){if(!byBarcode.has(barcode))byBarcode.set(barcode,[]);byBarcode.get(barcode).push(record);}
+      const article=normalizeStockArticle(record.vendorCode);
+      if(article){if(!byArticle.has(article))byArticle.set(article,[]);byArticle.get(article).push(record);}
     }
-    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseByTokenPrefix=byTokenPrefix;state.stockBaseByBarcode=byBarcode;state.stockBaseMatchCache.clear();state.stockBaseSuggestionCache.clear();
+    state.stockBaseRecords=records;state.stockBaseByName=byName;state.stockBaseByToken=byToken;state.stockBaseByTokenPrefix=byTokenPrefix;state.stockBaseByBarcode=byBarcode;state.stockBaseByArticle=byArticle;state.stockBaseMatchCache.clear();state.stockBaseSuggestionCache.clear();
   }
   function stockBaseNameCandidates(signature){
     const found=new Set();
@@ -2930,13 +2948,16 @@
     const matches=state.stockBaseByBarcode.get(normalizeStockBarcode(barcode))||[];
     return {found:matches.length>0,available:matches.some(record=>record.available===true)};
   }
+  function stockBaseArticleStatus(article){
+    const matches=state.stockBaseByArticle.get(normalizeStockArticle(article))||[];
+    return {found:matches.length>0,available:matches.some(record=>record.available===true)};
+  }
   async function reconcileStockBaseAgainstReport(revision=state.stockBaseReconcileRevision+1){
     state.stockBaseReconcileRevision=revision;
     const report=state.report,items=report?.items||[],comparisonScope=normalizeStockBaseComparisonScope(state.stockBaseComparisonScope);
-    // The answer depends on supplier/barcode/row plus scope membership
-    // (order highlights and, in scope 3, zero stock), not on unrelated fields
-    // such as order quantities. Callers bump the revision when those inputs
-    // change, so a quantity-only refresh need not restart a long scan.
+    // The answer depends on supplier, row and the chosen exact key (barcode,
+    // or article only when the statement barcode is empty), plus scope membership.
+    // Order quantities and other unrelated fields do not restart a long scan.
     const isCurrent=()=>revision===state.stockBaseReconcileRevision;
     const unavailableRows=new Set(),comparisonInputsByRow=new Map(),cache=state.stockBaseMatchCache;
     if(cache.size>20000)cache.clear();
@@ -2944,14 +2965,14 @@
       if(!isCurrent())return false;
       const item=items[i],row=Number(item.excelRow);
       if(isTDKomplektSupplier(item.supplier)&&stockBaseRowInComparisonScope(item,comparisonScope)){
-        const barcode=normalizeStockBarcode(item.barcode);
-        if(barcode){
-          comparisonInputsByRow.set(row,barcode);
-          let status=cache.get(barcode);
+        const comparisonKey=stockBaseComparisonKey(item);
+        if(comparisonKey){
+          comparisonInputsByRow.set(row,comparisonKey);
+          let status=cache.get(comparisonKey);
           if(status===undefined){
-            status=stockBaseBarcodeStatus(barcode);
-            if(cache.size>=20000&&!cache.has(barcode))cache.clear();
-            cache.set(barcode,status);
+            status=stockBaseComparisonStatus(item);
+            if(cache.size>=20000&&!cache.has(comparisonKey))cache.clear();
+            cache.set(comparisonKey,status);
           }
           if(!status.found||!status.available)unavailableRows.add(row);
         }
@@ -3025,10 +3046,11 @@
     },delay);
   }
   function stockBaseSuggestions(item){
-    const barcode=normalizeStockBarcode(item?.barcode);
+    const barcode=normalizeStockBarcode(item?.barcode),article=normalizeStockArticle(item?.sku);
+    const lookupKey=barcode?`barcode:${barcode}`:article?`article:${article}`:'';
     const threshold=Number(state.stockSimilarityPercent)||0;
     const limit=normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount);
-    const cacheKey=`${state.stockBaseRevision}\u0000${barcode}\u0000${threshold}\u0000${limit}`;
+    const cacheKey=`${state.stockBaseRevision}\u0000${lookupKey}\u0000${threshold}\u0000${limit}`;
     const cache=state.stockBaseSuggestionCache;
     const cached=cache.get(cacheKey);
     if(cached)return cached;
@@ -3037,12 +3059,13 @@
       cache.set(cacheKey,result);
       return result;
     };
-    const sources=barcode?state.stockBaseByBarcode.get(barcode)||[]:[];
+    const sources=barcode?state.stockBaseByBarcode.get(barcode)||[]:article?state.stockBaseByArticle.get(article)||[]:[];
     const source=sources.find(record=>record.signature?.name)||sources[0]||null;
     if(!source||!source.signature?.name)return remember({source,items:[],total:0});
     const signature=source.signature,records=stockBaseNameCandidates(signature),matched=[];
+    const sameSourceKey=record=>barcode?normalizeStockBarcode(record.barcode)===barcode:article&&normalizeStockArticle(record.vendorCode)===article;
     for(const record of records){
-      if(record===source||normalizeStockBarcode(record.barcode)===barcode||!record.available||!String(record.name||'').trim())continue;
+      if(record===source||sameSourceKey(record)||!record.available||!String(record.name||'').trim())continue;
       const score=stockNameScore(signature,record.signature);
       if(score>threshold)matched.push({...record,score});
     }
@@ -3128,20 +3151,23 @@
       const title=`${candidate.name} · Артикул: ${candidate.vendorCode||'—'} · Штрихкод: ${candidate.barcode||'—'} · Цена: ${fmtMoney(candidate.priceWholesale)} руб. · Совпадение: ${candidate.score}% · Наличие: ${candidate.warehouseAll||'—'}`;
       return `<tr><td><button type="button" class="stock-base-option${index===0?' stock-base-option-best':''}" data-stock-base-product="${Number(candidate.id)}" title="${esc(title)}"><span class="stock-base-option-name">${esc(candidate.name)}</span><small>${esc(details)}</small></button></td><td>${esc(candidate.warehouseAll||'—')}</td></tr>`;
     }).join('');
+    const barcode=normalizeStockBarcode(item.barcode),article=normalizeStockArticle(item.sku);
     const sourceProblem=!suggestions.source
-      ? `Штрихкод ${String(item.barcode||'').trim()||'—'} не найден в базе.`
+      ? barcode?`Штрихкод ${String(item.barcode||'').trim()||'—'} не найден в базе.`:article?`Артикул ${String(item.sku||'').trim()||'—'} не найден в базе.`:'В ведомости нет штрихкода или артикула для сверки.'
       : !suggestions.source.signature?.name
-        ? 'У товара, найденного по штрихкоду, в базе нет названия.'
+        ? `У товара, найденного по ${barcode?'штрихкоду':'артикулу'}, в базе нет названия.`
         : '';
     const summary=suggestions.items.length
       ? `Всего ${suggestions.total} вариантов. Показаны ${suggestions.items.length} лучших (настройка — ${normalizeStockBaseSuggestionCount(state.stockBaseSuggestionCount)}). Выбор обновит штрихкод, артикул, название и цену.`
       : sourceProblem||`Совпадений выше порога ${state.stockSimilarityPercent}% не найдено.`;
     const options=suggestions.items.length
       ? `<table class="stock-base-options"><thead><tr><th>Товар</th><th>Наличие</th></tr></thead><tbody>${choices}</tbody></table>`
-      : `<p class="stock-base-empty">${sourceProblem?'Подобрать аналоги нельзя без названия товара из базы. Проверьте штрихкод или загрузите подходящую базу.':'Проверьте базу или снизьте порог сходства, чтобы увидеть подходящие аналоги.'}</p>`;
+      : `<p class="stock-base-empty">${sourceProblem?'Подобрать аналоги нельзя без названия товара из базы. Проверьте штрихкод или артикул либо загрузите подходящую базу.':'Проверьте базу или снизьте порог сходства, чтобы увидеть подходящие аналоги.'}</p>`;
     const sourceLabel=suggestions.source?.name
       ? `<div class="stock-base-query">${esc(suggestions.source.name)}</div>`
-      : `<div class="stock-base-query">Штрихкод: ${esc(item.barcode||'—')}</div>`;
+      : barcode
+        ? `<div class="stock-base-query">Штрихкод: ${esc(item.barcode||'—')}</div>`
+        : `<div class="stock-base-query">Артикул: ${esc(item.sku||'—')}</div>`;
     pop.innerHTML=`<strong>${isReplaced?'Подобрать другой товар':'Нет в наличии по базе'}</strong>${sourceLabel}<div class="stock-match-note">${summary}</div>${options}`;
     pop.classList.remove('hidden');pop.setAttribute('aria-hidden','false');
     positionStockBasePopover(anchor,pop);
@@ -3203,7 +3229,7 @@
       const completed=await runStockBaseReconciliation({refresh:false});
       if(!completed)return;
       refreshStockBasePresentation();
-      const barcodeWarning=state.stockBaseByBarcode.size?'':'В базе нет заполненных штрихкодов, точные совпадения не определены. ';
+      const barcodeWarning=state.stockBaseByBarcode.size?'':'В базе нет заполненных штрихкодов; строки без штрихкода сверяются по артикулу, если он указан. ';
       showToast(`${barcodeWarning}Сверка ТД Комплект завершена: ${state.stockBaseUnavailableRows.size} позиций без наличия в базе`);
     }catch(err){if(!state.stockBaseLoaded)state.stockBaseStatusError=err.message||'Ошибка загрузки';showToast(`Не удалось сверить с базой: ${err.message}`);}
     finally{state.stockBaseLoading=false;syncStockSearchControls();}
@@ -3226,7 +3252,7 @@
       state.stockBaseSavedAt=String(result.savedAt||'');
       state.stockBaseLoaded=true;state.stockBaseStatusError='';state.stockBaseRevision++;
       cancelStockBaseReconciliation();
-      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseByTokenPrefix.clear();state.stockBaseByBarcode.clear();state.stockBaseMatchCache.clear();state.stockBaseSuggestionCache.clear();
+      state.stockBaseRecords=[];state.stockBaseByName.clear();state.stockBaseByToken.clear();state.stockBaseByTokenPrefix.clear();state.stockBaseByBarcode.clear();state.stockBaseByArticle.clear();state.stockBaseMatchCache.clear();state.stockBaseSuggestionCache.clear();
       state.stockBaseUnavailableRows.clear();hideWarehouseStock();
       if(wasBaseMode){state.stockBaseMode=false;syncStockSearchControls();refreshStockBasePresentation();}
       if(wasBaseMode&&state.report)await toggleStockBaseMode();
@@ -3242,11 +3268,17 @@
       const item=env?.report?.items?.find(candidate=>Number(candidate.excelRow)===excelRow);
       if(!item)throw new Error('Сервер не подтвердил замену строки');
       if(state.stockBaseMode){
-        const barcode=isTDKomplektSupplier(item.supplier)?normalizeStockBarcode(item.barcode):'';
-        if(barcode)stockBaseComparisonInputsByRow.set(excelRow,barcode);else stockBaseComparisonInputsByRow.delete(excelRow);
-        const selected=state.stockBaseRecords.find(record=>Number(record.id)===catalogId);
-        if(!barcode||selected?.available)state.stockBaseUnavailableRows.delete(excelRow);
-        else state.stockBaseUnavailableRows.add(excelRow);
+        const comparisonItem=isTDKomplektSupplier(item.supplier)?item:null;
+        const comparisonKey=comparisonItem?stockBaseComparisonKey(comparisonItem):'';
+        if(comparisonKey){
+          stockBaseComparisonInputsByRow.set(excelRow,comparisonKey);
+          const status=stockBaseComparisonStatus(item);
+          if(!status.found||!status.available)state.stockBaseUnavailableRows.add(excelRow);
+          else state.stockBaseUnavailableRows.delete(excelRow);
+        }else{
+          stockBaseComparisonInputsByRow.delete(excelRow);
+          state.stockBaseUnavailableRows.delete(excelRow);
+        }
       }
       applyEnvelope(env);
       state.hasUnsavedChanges=true;
