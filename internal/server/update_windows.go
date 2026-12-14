@@ -8,6 +8,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+)
+
+var (
+	updateKernel32             = syscall.NewLazyDLL("kernel32.dll")
+	procAllocUpdateConsole     = updateKernel32.NewProc("AllocConsole")
+	procGetUpdateStdHandle     = updateKernel32.NewProc("GetStdHandle")
+	procFreeUpdateConsole      = updateKernel32.NewProc("FreeConsole")
+)
+
+const (
+	updateStdInputHandle  = uintptr(0xFFFFFFF6) // (DWORD)-10
+	updateStdOutputHandle = uintptr(0xFFFFFFF5) // (DWORD)-11
+	updateStdErrorHandle  = uintptr(0xFFFFFFF4) // (DWORD)-12
 )
 
 // Батч-83: самообновление заменой EXE. Запущенная программа не может
@@ -23,6 +37,59 @@ import (
 // и русские строки превращаются в «кракозябры».
 func psQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// attachUpdateConsole allocates a console for this GUI process and explicitly
+// wires its standard handles into PowerShell. os/exec otherwise sends child
+// stdout/stderr to NUL when Cmd.Stdout/Cmd.Stderr are nil, producing an empty
+// blue console even though the update script is running.
+func attachUpdateConsole(cmd *exec.Cmd) ([]*os.File, bool, error) {
+	allocated, _, _ := procAllocUpdateConsole.Call()
+	createdConsole := allocated != 0
+
+	standard := []struct {
+		handle uintptr
+		name   string
+	}{
+		{updateStdInputHandle, "update-stdin"},
+		{updateStdOutputHandle, "update-stdout"},
+		{updateStdErrorHandle, "update-stderr"},
+	}
+	files := make([]*os.File, 0, len(standard))
+	for _, item := range standard {
+		handle, _, _ := procGetUpdateStdHandle.Call(item.handle)
+		if handle == 0 || handle == ^uintptr(0) {
+			for _, file := range files {
+				_ = file.Close()
+			}
+			if createdConsole {
+				procFreeUpdateConsole.Call()
+			}
+			return nil, false, fmt.Errorf("не удалось получить дескриптор консоли %s", item.name)
+		}
+		file := os.NewFile(handle, item.name)
+		if file == nil {
+			for _, opened := range files {
+				_ = opened.Close()
+			}
+			if createdConsole {
+				procFreeUpdateConsole.Call()
+			}
+			return nil, false, fmt.Errorf("не удалось подключить дескриптор консоли %s", item.name)
+		}
+		files = append(files, file)
+	}
+
+	cmd.Stdin = files[0]
+	cmd.Stdout = files[1]
+	cmd.Stderr = files[2]
+	return files, createdConsole, nil
+}
+
+func closeUpdateConsoleFiles(files []*os.File) {
+	for _, file := range files {
+		_ = file.Close()
+	}
 }
 
 func stageSelfUpdate(srcPath, exePath string, pid int) error {
@@ -73,10 +140,20 @@ func stageSelfUpdate(srcPath, exePath string, pid int) error {
 	}
 	// Видимое окно обновления: без -WindowStyle Hidden (батч-87).
 	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
+	consoleFiles, createdConsole, err := attachUpdateConsole(cmd)
+	if err != nil {
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("не удалось открыть окно обновления: %w", err)
+	}
 	if err := cmd.Start(); err != nil {
+		closeUpdateConsoleFiles(consoleFiles)
+		if createdConsole {
+			procFreeUpdateConsole.Call()
+		}
 		_ = os.Remove(scriptPath)
 		return err
 	}
+	closeUpdateConsoleFiles(consoleFiles)
 	return nil
 }
 
