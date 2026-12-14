@@ -11,11 +11,15 @@ w.fetch=async(path)=>{
  if(path==='api/orders/sent-marks')return {ok:true,json:async()=>({sent:[]})};
  return {ok:true,json:async()=>({report})};
 };
-w.eval(fs.readFileSync('internal/server/web/app.js','utf8'));
+w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();','  window.__batch79={state,refreshExcelTable}; bootstrap();'));
 const tick=()=>new Promise(r=>setTimeout(r,90));
 (async()=>{try{
  await tick();await tick();
- // CSS-контракт: только овал в «Заказ», бледно-жёлтый; построчной заливки нет.
+ const {state}=w.__batch79;
+ const rowOrder=()=>[...d.querySelectorAll('#tableBody tr[data-row]')].map(tr=>Number(tr.dataset.row));
+ assert.equal(state.sortKey,'finalOrderQty','до подсветки используется обычная сортировка по заказу');
+ assert.deepEqual(rowOrder(),[8,9],'до подсветки строки отсортированы по количеству заказа');
+ // CSS-контракт: только очень бледный розовый овал в «Заказ»; построчной заливки нет.
  const css=fs.readFileSync('internal/server/web/styles.css','utf8');
  assert.ok(css.includes('#itemsTable .qty-input.zero-order-hl { background: #fceff3;'),'Б81: очень бледный розовый овал только в столбце «Заказ»');
  assert.ok(!css.includes('#fbf3cf'),'Б80: прежний жёлтый заменён розовым');
@@ -25,13 +29,15 @@ const tick=()=>new Promise(r=>setTimeout(r,90));
  assert.ok(input8()&&input9(),'строки отрисованы');
  assert.ok(!input8().classList.contains('zero-order-hl'),'по умолчанию овала нет');
  zero.click();await tick();
- assert.ok(input8().classList.contains('zero-order-hl'),'Б79: остаток 0 — жёлтый овал в «Заказ»');
+ assert.ok(input8().classList.contains('zero-order-hl'),'Б79: остаток 0 — розовый овал в «Заказ»');
  assert.ok(!input9().classList.contains('zero-order-hl'),'Б79: остаток 7 — без овала');
  assert.ok(!d.querySelector('tr[data-row="8"]').className.includes('zero'),'Б79: класс строки не используется');
  // Стандартная подсветка выбранного поставщика (цвет склада) имеет приоритет над жёлтым овалом.
  d.getElementById('fltSupplier').value='Поставщик';
  d.getElementById('btnHighlightOrder').click();await tick();
  assert.ok(input8().classList.contains('order-highlighted'),'Б79: стандартная подсветка включилась');
- assert.ok(!input8().classList.contains('zero-order-hl'),'Б79: складской овал вместо жёлтого');
- console.log('BATCH-79: zero stock pale-yellow oval in order column only: OK');
+ assert.ok(!input8().classList.contains('zero-order-hl'),'Б79: подсветка склада имеет приоритет над розовым овалом');
+ assert.deepEqual(rowOrder(),[9,8],'подсветка товара переключает строки в алфавитный порядок номенклатуры');
+ assert.equal(state.sortKey,'name','после подсветки остаётся сортировка по номенклатуре');
+ console.log('BATCH-79: zero-stock highlight and alphabetical nomenclature order: OK');
 }catch(e){console.error(e);process.exitCode=1;}finally{w.close();}})();

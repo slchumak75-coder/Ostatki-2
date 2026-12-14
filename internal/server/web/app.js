@@ -2215,7 +2215,7 @@
       <td class="row-number-cell">${index + 1}</td>
       <td class="wh-cell${whCellTintClass(it.warehouse)}" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
       <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
-      <td class="sku-cell" tabindex="0" aria-label="Артикул ${esc(it.sku || '')}; штрихкод ${esc(it.barcode || '')}" title="Клик по значению — скопировать его; Ctrl+C — скопировать ячейку целиком; Ctrl+V — вставить артикул и штрихкод"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — скопировать отдельно)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — скопировать отдельно)">${esc(it.barcode || '')}</span></td>
+      <td class="sku-cell" tabindex="0" aria-label="Артикул ${esc(it.sku || '')}; штрихкод ${esc(it.barcode || '')}" title="Кликните в ячейку, затем Ctrl+C — скопировать артикул и штрихкод; в другой ячейке Ctrl+V — заменить оба значения. Текст можно выделить мышью"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод">${esc(it.barcode || '')}</span></td>
       <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><div class="name-cell-content"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${stockBaseReplacementMark(it.excelRow)}</div>${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
@@ -3975,8 +3975,9 @@
 
   function bindEvents() {
     initTableOrderScrollbar();
-    // Клик по значению по-прежнему копирует его отдельно; Ctrl+C / Ctrl+V
-    // работают с парой «артикул + штрихкод» всей ячейки.
+    // Любое выделение текста копируется штатно. В ячейке артикула Ctrl+C / Ctrl+V
+    // работают с парой «артикул + штрихкод»; клик только задаёт фокус и не меняет буфер.
+    let skuCopyExecCommandInProgress = false;
     async function copyTextToClipboard(text, toastText) {
       let ok = true;
       try { await navigator.clipboard.writeText(text); } catch (_) {
@@ -3984,9 +3985,10 @@
           const ta = document.createElement('textarea');
           ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
           document.body.appendChild(ta); ta.select();
-          ok = document.execCommand('copy');
-          ta.remove();
-        } catch (__) { ok = false; }
+          skuCopyExecCommandInProgress = true;
+          try { ok = document.execCommand('copy'); }
+          finally { skuCopyExecCommandInProgress = false; ta.remove(); }
+        } catch (__) { skuCopyExecCommandInProgress = false; ok = false; }
       }
       showToast(ok ? `${toastText}: ${text}` : `Не удалось скопировать: ${text}`);
     }
@@ -3996,6 +3998,10 @@
       barcode: cell?.querySelector('[data-copy-barcode]')?.dataset.copyBarcode || '',
     });
     const skuPairClipboardText = pair => `${pair.sku}\t${pair.barcode}`;
+    // Keeps an in-app copy available for Ctrl+V even when the desktop WebView
+    // blocks navigator.clipboard; the OS clipboard is still written as usual.
+    let lastCopiedSkuClipboardText = null;
+    window.addEventListener('blur', () => { lastCopiedSkuClipboardText = null; });
     const cleanSkuClipboardPart = value => String(value ?? '')
       .replace(/[\r\n\t]/g, ' ')
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
@@ -4012,15 +4018,11 @@
     tableBody.addEventListener('click', e => {
       const cell = e.target.closest?.('.sku-cell');
       if (!cell) return;
+      // Фокусируем ячейку для Ctrl+C/Ctrl+V, но не копируем при клике:
+      // клик по ячейке назначения не должен затереть скопированную пару.
+      // Обычное выделение мышью остаётся нативным; строка не выбирается.
       try { cell.focus({preventScroll:true}); } catch (_) { cell.focus(); }
-      const span = e.target.closest?.('[data-copy-sku],[data-copy-barcode]');
-      if (!span || !cell.contains(span)) return;
-      e.preventDefault();
       e.stopPropagation();
-      const isSku = span.hasAttribute('data-copy-sku');
-      const value = (span.dataset[isSku ? 'copySku' : 'copyBarcode'] || '').trim();
-      if (!value) return;
-      copyTextToClipboard(value, isSku ? 'Артикул скопирован' : 'Штрихкод скопирован');
     }, true);
     document.addEventListener('keydown', e => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'c') return;
@@ -4028,14 +4030,33 @@
       const selection = window.getSelection?.();
       if (!cell || (selection && !selection.isCollapsed && selection.toString())) return;
       e.preventDefault();
-      copyTextToClipboard(skuPairClipboardText(skuCellPair(cell)), 'Ячейка артикула скопирована');
+      lastCopiedSkuClipboardText = skuPairClipboardText(skuCellPair(cell));
+      copyTextToClipboard(lastCopiedSkuClipboardText, 'Ячейка артикула скопирована');
     }, true);
     document.addEventListener('copy', e => {
-      const cell = focusedSkuCell();
       const selection = window.getSelection?.();
-      if (!cell || (selection && !selection.isCollapsed && selection.toString()) || !e.clipboardData?.setData) return;
+      const selectedText = selection && !selection.isCollapsed ? selection.toString() : '';
+      if (selectedText) {
+        // Copy selected UI text verbatim, even while a SKU cell has focus.
+        // Do not replace a user-selected substring with the full SKU pair.
+        if (!skuCopyExecCommandInProgress) lastCopiedSkuClipboardText = null;
+        if (e.clipboardData?.setData) {
+          try {
+            e.clipboardData.setData('text/plain', selectedText);
+            e.preventDefault();
+          } catch (_) {}
+        }
+        return;
+      }
+      const cell = focusedSkuCell();
+      if (!cell) {
+        if (!skuCopyExecCommandInProgress) lastCopiedSkuClipboardText = null;
+        return;
+      }
+      lastCopiedSkuClipboardText = skuPairClipboardText(skuCellPair(cell));
+      if (!e.clipboardData?.setData) return;
       try {
-        e.clipboardData.setData('text/plain', skuPairClipboardText(skuCellPair(cell)));
+        e.clipboardData.setData('text/plain', lastCopiedSkuClipboardText);
         e.preventDefault();
       } catch (_) {}
     }, true);
@@ -4056,12 +4077,7 @@
       state.hasUnsavedChanges = true;
       showToast('Артикул и штрихкод обновлены');
     }
-    document.addEventListener('paste', e => {
-      const cell = e.target?.closest?.('.sku-cell') || focusedSkuCell();
-      if (!cell) return;
-      const text = e.clipboardData?.getData('text/plain');
-      if (text == null || text === '') return;
-      e.preventDefault();
+    function queueSkuBarcodePaste(cell, text) {
       const parsedPair = parseSkuPairClipboardText(text);
       const pair = {
         sku: parsedPair.sku,
@@ -4087,6 +4103,25 @@
           showToast(`Не удалось вставить артикул и штрихкод: ${err.message}`);
         }
       });
+    }
+    // A non-editable table cell does not receive Ctrl+V consistently in every
+    // WebView. Route Ctrl+V for an app-copied SKU cell directly to the same
+    // overwrite path; native paste remains enabled for external clipboard text.
+    document.addEventListener('keydown', e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'v') return;
+      const cell = focusedSkuCell();
+      if (!cell || lastCopiedSkuClipboardText == null) return;
+      e.preventDefault();
+      queueSkuBarcodePaste(cell, lastCopiedSkuClipboardText);
+    }, true);
+    document.addEventListener('paste', e => {
+      const cell = e.target?.closest?.('.sku-cell') || focusedSkuCell();
+      if (!cell) return;
+      const text = e.clipboardData?.getData('text/plain');
+      if (text == null || text === '') return;
+      e.preventDefault();
+      if (text !== lastCopiedSkuClipboardText) lastCopiedSkuClipboardText = null;
+      queueSkuBarcodePaste(cell, text);
     }, true);
 
     let nameEditQueue = Promise.resolve();
@@ -5318,7 +5353,9 @@
         if(isRecommendedRow(it) && !state.staryoRows.has(it.excelRow) && !state.orderTransferRows.has(it.excelRow))state.highlightedOrderRows.add(it.excelRow);else state.highlightedOrderRows.delete(it.excelRow);
       }
       scheduleStockBaseReconciliationForHighlights();
-      state.sortKey='finalOrderQty';state.sortDir='desc';
+      // Подсветка меняет только отметки, не порядок по количеству:
+      // рекомендуемые позиции остаются в алфавитном порядке номенклатуры.
+      state.sortKey='name';state.sortDir='asc';
       refreshExcelTable();
     }
     // Б78: кружок «0» внутри «Подсветить заказ» — дополнительная подсветка

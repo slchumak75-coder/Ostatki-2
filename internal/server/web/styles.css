@@ -1490,6 +1490,13 @@ body.col-resize-active * {
   font-variant-numeric: tabular-nums;
   padding-top: 1px;
   padding-bottom: 1px;
+  cursor: text;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+.sku-cell * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
 }
 .sku-cell:focus-visible {
   outline: 1px solid var(--primary);
@@ -1503,7 +1510,7 @@ body.col-resize-active * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+  cursor: text;
 }
 .sku-cell .sku-barcode {
   display: block;
@@ -1513,7 +1520,7 @@ body.col-resize-active * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+  cursor: text;
 }
 
 .name-cell {

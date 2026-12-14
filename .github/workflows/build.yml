@@ -295,6 +295,7 @@ jobs:
           npm install --prefix /tmp/ui-check jsdom@26 --no-audit --no-fund
           NODE_PATH=/tmp/ui-check/node_modules node tests/excel-filters.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/batch80.cjs
+          NODE_PATH=/tmp/ui-check/node_modules node tests/batch79.cjs
           node tests/batch85.cjs
           node tests/batch87.cjs
           node tests/batch97.cjs
@@ -478,6 +479,7 @@ jobs:
           - { suffix: "7.72", theme: islands,  design: "острова+" }
           - { suffix: "7.73", theme: islands,  design: "острова+" }
           - { suffix: "7.74", theme: islands,  design: "острова+" }
+          - { suffix: "7.75", theme: islands,  design: "острова+" }
 
     steps:
       - name: Клонирование репозитория
@@ -530,14 +532,14 @@ jobs:
           makensis -DVERSION=${{ matrix.suffix }} "-DSRCEXE=$PWD/dist/OstatkiZakupki_Variant_${{ matrix.suffix }}.exe" "-DOUTFILE=$PWD/dist/OstatkiZakupki_Variant_${{ matrix.suffix }}_Setup.exe" installer/ostatki.nsi
           ls -l dist
 
-      - name: Публикация артефакта «Вариант 7.74» для скачивания
-        if: matrix.suffix == '7.74'
+      - name: Публикация артефакта «Вариант 7.75» для скачивания
+        if: matrix.suffix == '7.75'
         uses: actions/upload-artifact@v4
         with:
-          name: Variant 7.74 Windows x64
+          name: Variant 7.75 Windows x64
           path: |
-            dist/OstatkiZakupki_Variant_7.74.exe
-            dist/OstatkiZakupki_Variant_7.74_Setup.exe
+            dist/OstatkiZakupki_Variant_7.75.exe
+            dist/OstatkiZakupki_Variant_7.75_Setup.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -600,6 +602,9 @@ jobs:
           fi
           if [ "${{ matrix.suffix }}" = "7.74" ]; then
             NOTES_V7X="$NOTES_V7X Релиз 7.74: исправлено пустое синее окно обновления; помощник ждёт закрытия всех экземпляров установленной программы и показывает точную ошибку Windows, если EXE нельзя заменить."
+          fi
+          if [ "${{ matrix.suffix }}" = "7.75" ]; then
+            NOTES_V7X="$NOTES_V7X Релиз 7.75: можно выделять и копировать любой текст интерфейса. Ctrl+C на ячейке артикула копирует артикул и штрихкод вместе; клик по целевой ячейке не затирает буфер; Ctrl+V заменяет оба значения и сохраняет ведущие нули в данных ведомости. При подсветке заказа номенклатура остаётся отсортирована по алфавиту."
           fi
           gh release delete "variant-${{ matrix.suffix }}" -y || true
           gh release create "variant-${{ matrix.suffix }}" \
