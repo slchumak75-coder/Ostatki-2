@@ -1,0 +1,42 @@
+name: Опубликовать EXE-обновление Вариант 7.74
+
+on:
+  push:
+    paths:
+      - .github/workflows/publish-variant-7.74-update.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-update:
+    name: Публикация EXE для обновления программы
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Скачать успешный Windows-артефакт 7.74
+        uses: actions/download-artifact@v4
+        with:
+          name: Variant 7.74 Windows x64
+          path: dist
+          repository: ${{ github.repository }}
+          run-id: 49254762310
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Опубликовать только файл обновления
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -s dist/OstatkiZakupki_Variant_7.74.exe
+          if gh release view variant-7.74 >/dev/null 2>&1; then
+            gh release upload variant-7.74 dist/OstatkiZakupki_Variant_7.74.exe --clobber
+          else
+            gh release create variant-7.74 \
+              --target fd726dc8ee4fd3d8373008932f48a016f6a44d83 \
+              --title "Вариант 7.74 — обновление программы" \
+              --latest \
+              --notes "Это EXE-обновление для уже установленной программы. В программе нажмите «Обновление» и укажите OstatkiZakupki_Variant_7.74.exe. Установщик Setup для этого не нужен." \
+              "dist/OstatkiZakupki_Variant_7.74.exe#OstatkiZakupki_Variant_7.74.exe (обновление, Windows x64)"
+          fi
