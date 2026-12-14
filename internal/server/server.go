@@ -208,11 +208,22 @@ func (s *AppServer) LoadWorkbookFromPath(filePath string) error {
 	return nil
 }
 
-// LoadWorkbookFromBytes загружает новую ведомость из памяти (кнопка «Загрузить новую ведомость»).
-// Парсинг и тяжёлый расчёт выполняются вне глобальной блокировки, чтобы кнопка «Очистить ведомость»
-// срабатывала мгновенно даже при загрузке очень больших ведомостей.
+// LoadWorkbookFromBytes загружает ведомость из памяти (кнопка «Загрузить новую ведомость»).
+// Если XLSX содержит встроенный снимок сохранённой ведомости, он восстанавливается
+// независимо от того, каким способом пользователь выбрал файл. Иначе парсинг и
+// тяжёлый расчёт выполняются вне блокировки, чтобы «Очистить ведомость» срабатывала мгновенно.
 func (s *AppServer) LoadWorkbookFromBytes(raw []byte, fileName string) error {
 	startEpoch := s.epoch.Load()
+	// A saved workbook may arrive through the ordinary file picker or drag/drop,
+	// not only through the dedicated "Load saved database" endpoint. Restore its
+	// embedded state in either case so supplier substitutions and order edits do
+	// not silently disappear when the user opens the saved .xlsx as a new file.
+	if snap, snapErr := xlsx.ExtractSavedDatabaseSnapshot(raw); snapErr == nil && snap != nil {
+		if s.epoch.Load() != startEpoch {
+			return nil
+		}
+		return s.restoreSavedDatabaseBytesAtEpoch(raw, fileName, "", startEpoch)
+	}
 	wb, err := xlsx.ParseBytes(raw, fileName)
 	if err != nil {
 		return err
@@ -718,7 +729,7 @@ func (s *AppServer) handleSaveInPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var savedSnapshot *model.SavedDatabaseSnapshot
-	if s.savedDBName != "" {
+	if s.savedStateSnapshotNeededLocked() {
 		now := time.Now()
 		whLabel := resolveWarehouseLabel(s.wb, s.uiState)
 		savedSnapshot = s.savedDatabaseSnapshotLocked(s.savedDBName, whLabel, now)
@@ -763,7 +774,7 @@ func (s *AppServer) handleExportFilledXLSX(w http.ResponseWriter, r *http.Reques
 	rep := s.reportForExportLocked()
 	params := s.params
 	var savedSnapshot *model.SavedDatabaseSnapshot
-	if s.savedDBName != "" {
+	if s.savedStateSnapshotNeededLocked() {
 		now := time.Now()
 		savedSnapshot = s.savedDatabaseSnapshotLocked(s.savedDBName, resolveWarehouseLabel(s.wb, s.uiState), now)
 	}

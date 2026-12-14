@@ -174,13 +174,15 @@ func TestSupplierOverridePersistsAcrossSavedDatabaseReload(t *testing.T) {
 		t.Fatalf("supplier-override: %d %s", rec.Code, rec.Body.String())
 	}
 
-	app.mu.Lock()
-	result, err := app.saveDatabaseCoreLocked()
-	app.mu.Unlock()
-	if err != nil {
-		t.Fatalf("save database: %v", err)
+	// Закрытие должно само сохранить ведомость с изменением поставщика.
+	app.Shutdown()
+	app.mu.RLock()
+	savedPath, savedName := app.savedDBPath, app.savedDBName
+	app.mu.RUnlock()
+	if savedPath == "" || savedName == "" {
+		t.Fatal("shutdown did not create a saved database")
 	}
-	saved, err := os.ReadFile(result.FilePath)
+	saved, err := os.ReadFile(savedPath)
 	if err != nil {
 		t.Fatalf("read saved database: %v", err)
 	}
@@ -192,27 +194,151 @@ func TestSupplierOverridePersistsAcrossSavedDatabaseReload(t *testing.T) {
 		t.Fatalf("saved supplier substitution = %+v (ok=%v), want original %q and current %q", sub, ok, original, replacement)
 	}
 
+	assertRestored := func(restored *AppServer, label string) {
+		t.Helper()
+		idx := findWorkbookItemIndex(restored.wb, row)
+		if idx < 0 || restored.wb.Items[idx].Supplier != replacement {
+			t.Fatalf("%s lost supplier replacement: row=%d index=%d", label, row, idx)
+		}
+		if got := restored.supplierOriginals[row]; got != original {
+			t.Fatalf("%s original supplier = %q, want %q", label, got, original)
+		}
+		if restored.overrides[row] != 7 {
+			t.Fatalf("%s lost order quantity: got %d, want 7", label, restored.overrides[row])
+		}
+		for _, item := range restored.report.Items {
+			if item.ExcelRow == row {
+				if item.Supplier != replacement || item.FinalOrderQty != 7 {
+					t.Fatalf("%s report row = supplier %q, qty %d; want %q, 7", label, item.Supplier, item.FinalOrderQty, replacement)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s report does not contain row %d", label, row)
+	}
+
+	// Проверяем путь кнопки «Загрузить сохранённую ведомость».
 	restored := New(false)
-	if err := restored.restoreSavedDatabaseBytes(saved, result.FileName, result.FilePath); err != nil {
+	if err := restored.restoreSavedDatabaseBytes(saved, savedName, savedPath); err != nil {
 		t.Fatalf("restore saved database: %v", err)
 	}
-	idx := findWorkbookItemIndex(restored.wb, row)
-	if idx < 0 || restored.wb.Items[idx].Supplier != replacement {
-		t.Fatalf("saved database lost supplier replacement: row=%d index=%d", row, idx)
+	assertRestored(restored, "saved-database restore")
+
+	// Проверяем точный endpoint списка «Загрузить сохранённую ведомость».
+	fromSavedList := New(false)
+	fromSavedList.SetSaveDir(saveDir)
+	loadBody, _ := json.Marshal(map[string]string{"fileName": savedName})
+	rec = httptest.NewRecorder()
+	fromSavedList.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/db/load", bytes.NewReader(loadBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("api/db/load: %d %s", rec.Code, rec.Body.String())
 	}
-	if got := restored.supplierOriginals[row]; got != original {
-		t.Fatalf("restored original supplier = %q, want %q", got, original)
+	assertRestored(fromSavedList, "saved-list load")
+
+	// Также обычный выбор файла / перетаскивание должно распознавать встроенный снимок.
+	uploaded := New(false)
+	if err := uploaded.LoadWorkbookFromBytes(saved, savedName); err != nil {
+		t.Fatalf("load saved database through ordinary file upload: %v", err)
 	}
-	if restored.overrides[row] != 7 {
-		t.Fatalf("saved database lost order quantity: got %d, want 7", restored.overrides[row])
+	assertRestored(uploaded, "ordinary file upload")
+}
+
+func TestSupplierOverridePersistsWhenSavingOriginalWorkbookInPlace(t *testing.T) {
+	repoFile := filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx")
+	raw, err := os.ReadFile(repoFile)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, item := range restored.report.Items {
-		if item.ExcelRow == row {
-			if item.Supplier != replacement || item.FinalOrderQty != 7 {
-				t.Fatalf("restored report row = supplier %q, qty %d; want %q, 7", item.Supplier, item.FinalOrderQty, replacement)
-			}
-			return
+	sourcePath := filepath.Join(t.TempDir(), "Исходная ведомость.xlsx")
+	if err := os.WriteFile(sourcePath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app := New(false)
+	if err := app.LoadWorkbookFromPath(sourcePath); err != nil {
+		t.Fatal(err)
+	}
+	row, original := 0, ""
+	for _, item := range app.wb.Items {
+		if item.Supplier != "" {
+			row, original = item.ExcelRow, item.Supplier
+			break
 		}
 	}
-	t.Fatalf("restored report does not contain row %d", row)
+	if row == 0 {
+		t.Fatal("fixture needs a row with a supplier")
+	}
+	app.mu.Lock()
+	app.overrides[row] = 7
+	app.report = forecast.CalculateExplicit(app.wb, app.params, app.overrides, app.orderExclusionsLocked(app.wb))
+	app.mu.Unlock()
+
+	const replacement = "Поставщик для сохранения в исходный файл"
+	body, _ := json.Marshal(map[string]any{"excelRow": row, "supplier": replacement})
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/supplier-override", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("supplier-override: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/save-inplace", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save-inplace: %d %s", rec.Code, rec.Body.String())
+	}
+	saved, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := xlsx.ExtractSavedDatabaseSnapshot(saved)
+	if err != nil || snapshot == nil {
+		t.Fatalf("in-place save omitted saved-state snapshot: snapshot=%v err=%v", snapshot, err)
+	}
+	if sub, ok := snapshot.SupplierSubstitutions[row]; !ok || sub.Original != original || sub.Current != replacement {
+		t.Fatalf("in-place supplier substitution = %+v (ok=%v), want original %q and current %q", sub, ok, original, replacement)
+	}
+
+	reopened := New(false)
+	if err := reopened.LoadWorkbookFromPath(sourcePath); err != nil {
+		t.Fatalf("reload in-place workbook: %v", err)
+	}
+	idx := findWorkbookItemIndex(reopened.wb, row)
+	if idx < 0 {
+		t.Fatalf("in-place reload lost row %d", row)
+	}
+	if reopened.wb.Items[idx].Supplier != replacement || reopened.supplierOriginals[row] != original {
+		t.Fatalf("in-place reload lost supplier replacement: item=%+v original=%q", reopened.wb.Items[idx], reopened.supplierOriginals[row])
+	}
+	if reopened.overrides[row] != 7 {
+		t.Fatalf("in-place reload lost order quantity: got %d, want 7", reopened.overrides[row])
+	}
+
+	// Saving again after undo must remove the old substitution from the embedded snapshot.
+	undoBody, _ := json.Marshal(map[string]any{"excelRow": row, "supplier": ""})
+	rec = httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/supplier-override", bytes.NewReader(undoBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("undo supplier-override: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/save-inplace", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save-inplace after undo: %d %s", rec.Code, rec.Body.String())
+	}
+	saved, err = os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = xlsx.ExtractSavedDatabaseSnapshot(saved)
+	if err != nil || snapshot == nil || len(snapshot.SupplierSubstitutions) != 0 {
+		t.Fatalf("second in-place save retained stale supplier substitutions: snapshot=%+v err=%v", snapshot, err)
+	}
+	finalReload := New(false)
+	if err := finalReload.LoadWorkbookFromPath(sourcePath); err != nil {
+		t.Fatalf("reload after undo: %v", err)
+	}
+	finalIndex := findWorkbookItemIndex(finalReload.wb, row)
+	if finalIndex < 0 || finalReload.wb.Items[finalIndex].Supplier != original || len(finalReload.supplierOriginals) != 0 {
+		t.Fatalf("reload after undo restored stale supplier: index=%d originals=%+v", finalIndex, finalReload.supplierOriginals)
+	}
 }

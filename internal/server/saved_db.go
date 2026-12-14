@@ -242,6 +242,21 @@ func (s *AppServer) saveDatabaseCoreLocked() (savedDatabaseResult, error) {
 	return savedDatabaseResult{FileName: fileName, FilePath: targetPath, SavedAt: snap.SavedAt, WarehouseLabel: whLabel}, nil
 }
 
+// savedStateSnapshotNeededLocked keeps supplier substitutions portable when a
+// source workbook is saved in place or exported before a saved-database file
+// exists. If the workbook already carries a snapshot, keep updating it as well
+// so undoing a substitution cannot leave stale supplier data embedded in XLSX.
+func (s *AppServer) savedStateSnapshotNeededLocked() bool {
+	if s.savedDBName != "" || len(s.supplierOriginals) > 0 {
+		return true
+	}
+	if len(s.rawXLSX) == 0 {
+		return false
+	}
+	snap, err := xlsx.ExtractSavedDatabaseSnapshot(s.rawXLSX)
+	return err == nil && snap != nil
+}
+
 func (s *AppServer) savedDatabaseSnapshotLocked(fileName, warehouseLabel string, now time.Time) *model.SavedDatabaseSnapshot {
 	overrides := make(map[int]int, len(s.overrides))
 	for row, qty := range s.overrides {
@@ -421,7 +436,10 @@ func (s *AppServer) handleDownloadSavedDatabase(w http.ResponseWriter, r *http.R
 }
 
 func (s *AppServer) restoreSavedDatabaseBytes(raw []byte, displayName string, diskPath string) error {
-	startEpoch := s.epoch.Load()
+	return s.restoreSavedDatabaseBytesAtEpoch(raw, displayName, diskPath, s.epoch.Load())
+}
+
+func (s *AppServer) restoreSavedDatabaseBytesAtEpoch(raw []byte, displayName string, diskPath string, startEpoch uint64) error {
 	wb, err := xlsx.ParseBytes(raw, displayName)
 	if err != nil {
 		return fmt.Errorf("не удалось разобрать файл ведомости: %w", err)
