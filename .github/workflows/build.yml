@@ -481,6 +481,7 @@ jobs:
           - { suffix: "7.74", theme: islands,  design: "острова+" }
           - { suffix: "7.75", theme: islands,  design: "острова+" }
           - { suffix: "7.76", theme: islands,  design: "острова+" }
+          - { suffix: "7.77", theme: islands,  design: "острова+" }
 
     steps:
       - name: Клонирование репозитория
@@ -555,6 +556,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Публикация артефакта «Вариант 7.77» для скачивания
+        if: matrix.suffix == '7.77'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Variant 7.77 Windows x64
+          path: |
+            dist/OstatkiZakupki_Variant_7.77.exe
+            dist/OstatkiZakupki_Variant_7.77_Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Публикация релиза GitHub «Вариант ${{ matrix.suffix }}»
         if: (github.ref == 'refs/heads/main' || github.ref == format('refs/tags/variant-{0}', matrix.suffix)) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
@@ -620,6 +632,9 @@ jobs:
           fi
           if [ "${{ matrix.suffix }}" = "7.76" ]; then
             NOTES_V7X="$NOTES_V7X Релиз 7.76: при сверке «База» используется штрихкод, а если он пуст в строке ведомости — точный артикул из столбца «Артикул» (сопоставление с vendor_code базы). Если штрихкод присутствует, он остаётся основным ключом; сравнение по названию для наличия не применяется."
+          fi
+          if [ "${{ matrix.suffix }}" = "7.77" ]; then
+            NOTES_V7X="$NOTES_V7X Релиз 7.77: Ctrl+C/Ctrl+V в ячейке артикула распознаются по физическим клавишам и работают в русской и английской раскладках. Копируется и вставляется пара «артикул + штрихкод», данные ведомости перезаписываются; выделенный текст интерфейса можно копировать в любом месте."
           fi
           gh release delete "variant-${{ matrix.suffix }}" -y || true
           gh release create "variant-${{ matrix.suffix }}" \

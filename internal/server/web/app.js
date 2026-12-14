@@ -4046,6 +4046,12 @@
       const hasBarcode = hasTab || fields.slice(1).some(value => value !== '');
       return {sku: cleanSkuClipboardPart(fields[0]), barcode: cleanSkuClipboardPart(fields[1] ?? ''), hasBarcode};
     }
+    // KeyboardEvent.key follows the active layout («с»/«м» in Russian), while
+    // KeyboardEvent.code identifies the physical C/V key independent of layout.
+    const matchesClipboardShortcutKey = (event, latinKey, localizedKey) => {
+      const key=String(event.key||'').toLowerCase();
+      return event.code===`Key${latinKey.toUpperCase()}`||key===latinKey||key===localizedKey;
+    };
     const focusedSkuCell = () => document.activeElement?.closest?.('.sku-cell') || null;
     tableBody.addEventListener('click', e => {
       const cell = e.target.closest?.('.sku-cell');
@@ -4057,7 +4063,7 @@
       e.stopPropagation();
     }, true);
     document.addEventListener('keydown', e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'c') return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !matchesClipboardShortcutKey(e,'c','с')) return;
       const cell = focusedSkuCell();
       const selection = window.getSelection?.();
       if (!cell || (selection && !selection.isCollapsed && selection.toString())) return;
@@ -4140,7 +4146,7 @@
     // WebView. Route Ctrl+V for an app-copied SKU cell directly to the same
     // overwrite path; native paste remains enabled for external clipboard text.
     document.addEventListener('keydown', e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'v') return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !matchesClipboardShortcutKey(e,'v','м')) return;
       const cell = focusedSkuCell();
       if (!cell || lastCopiedSkuClipboardText == null) return;
       e.preventDefault();

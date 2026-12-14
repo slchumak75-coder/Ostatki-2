@@ -81,7 +81,7 @@ d.execCommand=command=>{
 
  // Ctrl+C на сфокусированной ячейке копирует пару; ведущие нули не теряются.
  cell.click();
- const copyKey=new w.KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true,cancelable:true});
+ const copyKey=new w.KeyboardEvent('keydown',{key:'с',code:'KeyC',ctrlKey:true,bubbles:true,cancelable:true});
  cell.dispatchEvent(copyKey);await tick();
  assert.equal(copyKey.defaultPrevented,true,'Ctrl+C для ячейки перехвачен');
  const copiedPair='ART-1\t0460001234567';
@@ -94,7 +94,7 @@ d.execCommand=command=>{
  // Проверяем пользовательский сценарий целиком: скопировать, кликнуть другую ячейку, вставить.
  row9Cell.click();await tick();
  assert.deepEqual(copied,[copiedPair],'клик по ячейке назначения не затирает исходную пару');
- const pasteKey=new w.KeyboardEvent('keydown',{key:'v',ctrlKey:true,bubbles:true,cancelable:true});
+ const pasteKey=new w.KeyboardEvent('keydown',{key:'м',code:'KeyV',ctrlKey:true,bubbles:true,cancelable:true});
  row9Cell.dispatchEvent(pasteKey);await tick(180);
  assert.equal(pasteKey.defaultPrevented,true,'Ctrl+V в ячейке обрабатывается программой даже без native paste на td');
  assert.deepEqual(skuWrites,[{workbookId:0,excelRow:9,sku:'ART-1',barcode:'0460001234567'}],'на сервер отправлена вся пара и номер строки назначения');
@@ -116,13 +116,13 @@ d.execCommand=command=>{
  clipboardWriteFails=true;
  const latestRow9Cell=()=>d.querySelector('tr[data-row="9"] .sku-cell');
  latestRow9Cell().click();
- const fallbackCopyKey=new w.KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true,cancelable:true});
+ const fallbackCopyKey=new w.KeyboardEvent('keydown',{key:'с',code:'KeyC',ctrlKey:true,bubbles:true,cancelable:true});
  latestRow9Cell().dispatchEvent(fallbackCopyKey);await tick(30);
  const fallbackPair='SINGLE-ART\t0460001234567';
  assert.equal(copied.at(-1),fallbackPair,'резервное копирование через execCommand сохраняет пару');
  const row8Cell=d.querySelector('tr[data-row="8"] .sku-cell');
  row8Cell.click();
- const fallbackPasteKey=new w.KeyboardEvent('keydown',{key:'v',ctrlKey:true,bubbles:true,cancelable:true});
+ const fallbackPasteKey=new w.KeyboardEvent('keydown',{key:'м',code:'KeyV',ctrlKey:true,bubbles:true,cancelable:true});
  row8Cell.dispatchEvent(fallbackPasteKey);await tick(180);
  assert.deepEqual(skuWrites[2],{workbookId:0,excelRow:8,sku:'SINGLE-ART',barcode:'0460001234567'});
  assert.equal(items[0].sku,'SINGLE-ART','резервная вставка переписывает артикул в данных программы');
