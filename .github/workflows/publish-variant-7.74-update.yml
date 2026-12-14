@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Клонировать репозиторий для контекста GitHub CLI
+        uses: actions/checkout@v4
+
       - name: Скачать успешный Windows-артефакт 7.74
         uses: actions/download-artifact@v4
         with:
@@ -29,14 +32,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           test -s dist/OstatkiZakupki_Variant_7.74.exe
-          if gh release view variant-7.74 >/dev/null 2>&1; then
-            gh release upload variant-7.74 dist/OstatkiZakupki_Variant_7.74.exe --clobber
+          if gh release view variant-7.74 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload variant-7.74 dist/OstatkiZakupki_Variant_7.74.exe --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create variant-7.74 \
+              --repo "$GITHUB_REPOSITORY" \
               --target fd726dc8ee4fd3d8373008932f48a016f6a44d83 \
               --title "Вариант 7.74 — обновление программы" \
-              --latest \
               --notes "Это EXE-обновление для уже установленной программы. В программе нажмите «Обновление» и укажите OstatkiZakupki_Variant_7.74.exe. Установщик Setup для этого не нужен." \
               "dist/OstatkiZakupki_Variant_7.74.exe#OstatkiZakupki_Variant_7.74.exe (обновление, Windows x64)"
           fi
