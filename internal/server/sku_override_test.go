@@ -134,7 +134,7 @@ func TestSKUBarcodeOverrideUpdatesWorkbookHistoryAndSavedDatabase(t *testing.T) 
 	if err != nil {
 		t.Fatalf("edited XLSX does not parse: %v", err)
 	}
-	idx := findWorkbookItemIndex(parsed, targetRow)
+	idx = findWorkbookItemIndex(parsed, targetRow)
 	if idx < 0 {
 		t.Fatalf("XLSX row %d disappeared after edit", targetRow)
 	}
