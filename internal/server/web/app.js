@@ -2215,7 +2215,7 @@
       <td class="row-number-cell">${index + 1}</td>
       <td class="wh-cell${whCellTintClass(it.warehouse)}" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
       <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
-      <td class="sku-cell"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — копировать)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — копировать)">${esc(it.barcode || '')}</span></td>
+      <td class="sku-cell" tabindex="0" aria-label="Артикул ${esc(it.sku || '')}; штрихкод ${esc(it.barcode || '')}" title="Клик по значению — скопировать его; Ctrl+C — скопировать ячейку целиком; Ctrl+V — вставить артикул и штрихкод"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул (клик — скопировать отдельно)">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод (клик — скопировать отдельно)">${esc(it.barcode || '')}</span></td>
       <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><div class="name-cell-content"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${stockBaseReplacementMark(it.excelRow)}</div>${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
@@ -3975,7 +3975,8 @@
 
   function bindEvents() {
     initTableOrderScrollbar();
-    // Б80: клик по артикулу или штрихкоду копирует значение в буфер обмена.
+    // Клик по значению по-прежнему копирует его отдельно; Ctrl+C / Ctrl+V
+    // работают с парой «артикул + штрихкод» всей ячейки.
     async function copyTextToClipboard(text, toastText) {
       let ok = true;
       try { await navigator.clipboard.writeText(text); } catch (_) {
@@ -3989,15 +3990,103 @@
       }
       showToast(ok ? `${toastText}: ${text}` : `Не удалось скопировать: ${text}`);
     }
-    el('tableBody').addEventListener('click', (e) => {
-      const span = e.target.closest('[data-copy-sku],[data-copy-barcode]');
-      if (!span) return;
+    const tableBody = el('tableBody');
+    const skuCellPair = cell => ({
+      sku: cell?.querySelector('[data-copy-sku]')?.dataset.copySku || '',
+      barcode: cell?.querySelector('[data-copy-barcode]')?.dataset.copyBarcode || '',
+    });
+    const skuPairClipboardText = pair => `${pair.sku}\t${pair.barcode}`;
+    const cleanSkuClipboardPart = value => String(value ?? '')
+      .replace(/[\r\n\t]/g, ' ')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
+      .trim()
+      .slice(0, 500);
+    function parseSkuPairClipboardText(text) {
+      const normalized = String(text ?? '').replace(/\r\n?/g, '\n');
+      const hasTab = normalized.includes('\t');
+      const fields = hasTab ? normalized.split('\t') : normalized.split('\n');
+      const hasBarcode = hasTab || fields.slice(1).some(value => value !== '');
+      return {sku: cleanSkuClipboardPart(fields[0]), barcode: cleanSkuClipboardPart(fields[1] ?? ''), hasBarcode};
+    }
+    const focusedSkuCell = () => document.activeElement?.closest?.('.sku-cell') || null;
+    tableBody.addEventListener('click', e => {
+      const cell = e.target.closest?.('.sku-cell');
+      if (!cell) return;
+      try { cell.focus({preventScroll:true}); } catch (_) { cell.focus(); }
+      const span = e.target.closest?.('[data-copy-sku],[data-copy-barcode]');
+      if (!span || !cell.contains(span)) return;
       e.preventDefault();
       e.stopPropagation();
       const isSku = span.hasAttribute('data-copy-sku');
       const value = (span.dataset[isSku ? 'copySku' : 'copyBarcode'] || '').trim();
       if (!value) return;
       copyTextToClipboard(value, isSku ? 'Артикул скопирован' : 'Штрихкод скопирован');
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'c') return;
+      const cell = focusedSkuCell();
+      const selection = window.getSelection?.();
+      if (!cell || (selection && !selection.isCollapsed && selection.toString())) return;
+      e.preventDefault();
+      copyTextToClipboard(skuPairClipboardText(skuCellPair(cell)), 'Ячейка артикула скопирована');
+    }, true);
+    document.addEventListener('copy', e => {
+      const cell = focusedSkuCell();
+      const selection = window.getSelection?.();
+      if (!cell || (selection && !selection.isCollapsed && selection.toString()) || !e.clipboardData?.setData) return;
+      try {
+        e.clipboardData.setData('text/plain', skuPairClipboardText(skuCellPair(cell)));
+        e.preventDefault();
+      } catch (_) {}
+    }, true);
+
+    let skuBarcodeEditQueue = Promise.resolve();
+    function applySkuBarcodeEditResult(env, row, pair, anchor) {
+      const returnedItem = env?.report?.items?.find(item => Number(item.excelRow) === row);
+      if (!returnedItem || returnedItem.sku !== pair.sku || returnedItem.barcode !== pair.barcode) {
+        throw new Error(`Сервер не подтвердил изменение артикула и штрихкода строки ${row}`);
+      }
+      state.report = env.report;
+      const comparisonInputsChanged = indexReportItems(state.report);
+      window.SalesCharts?.update(state.report);
+      refreshExcelTable(anchor, {refreshKpis:false, refreshFilterDropdowns:true, refreshOrderButtons:false});
+      if (state.stockBaseMode && state.stockBaseRecords.length && comparisonInputsChanged) scheduleStockBaseReconciliation();
+      const updatedCell = tableBody.querySelector(`tr[data-row="${row}"] .sku-cell`);
+      if (updatedCell) updatedCell.focus({preventScroll:true});
+      state.hasUnsavedChanges = true;
+      showToast('Артикул и штрихкод обновлены');
+    }
+    document.addEventListener('paste', e => {
+      const cell = e.target?.closest?.('.sku-cell') || focusedSkuCell();
+      if (!cell) return;
+      const text = e.clipboardData?.getData('text/plain');
+      if (text == null || text === '') return;
+      e.preventDefault();
+      const parsedPair = parseSkuPairClipboardText(text);
+      const pair = {
+        sku: parsedPair.sku,
+        barcode: parsedPair.hasBarcode ? parsedPair.barcode : skuCellPair(cell).barcode,
+      };
+      const row = Number(cell.closest('tr')?.dataset.row);
+      if (!Number.isInteger(row) || row <= 0) return;
+      const anchor = captureTableAnchor();
+      const epoch = state.clientEpoch;
+      const workbookId = Number(state.historyWorkbookId) || 0;
+      skuBarcodeEditQueue = skuBarcodeEditQueue.then(async () => {
+        if (epoch !== state.clientEpoch || workbookId !== (Number(state.historyWorkbookId) || 0)) return;
+        try {
+          const env = await apiPost('api/sku-override', {
+            workbookId,
+            excelRow: row,
+            sku: pair.sku,
+            barcode: pair.barcode,
+          }, {unabortable:true});
+          if (epoch !== state.clientEpoch || workbookId !== (Number(state.historyWorkbookId) || 0)) return;
+          applySkuBarcodeEditResult(env, row, pair, anchor);
+        } catch (err) {
+          showToast(`Не удалось вставить артикул и штрихкод: ${err.message}`);
+        }
+      });
     }, true);
 
     let nameEditQueue = Promise.resolve();

@@ -294,6 +294,7 @@ jobs:
         run: |
           npm install --prefix /tmp/ui-check jsdom@26 --no-audit --no-fund
           NODE_PATH=/tmp/ui-check/node_modules node tests/excel-filters.cjs
+          NODE_PATH=/tmp/ui-check/node_modules node tests/batch80.cjs
           node tests/batch97.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/filter-performance.cjs
           NODE_PATH=/tmp/ui-check/node_modules node tests/relevant-items.cjs

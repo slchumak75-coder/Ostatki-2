@@ -65,6 +65,8 @@ type AppServer struct {
 	supplierOriginals       map[int]string
 	nameOverrides           map[int]string
 	nameOriginals           map[int]string
+	skuBarcodeOverrides     map[int]skuBarcodePair
+	skuBarcodeOriginals     map[int]skuBarcodePair
 	stockBaseSubstitutions  map[int]stockBaseSubstitution
 	selectedSuppliers       map[string]bool
 	supplierSelectionActive bool
@@ -127,6 +129,8 @@ func New(desktopMode bool) *AppServer {
 		params:                 model.DefaultParams(),
 		overrides:              make(map[int]int),
 		selectedSuppliers:      make(map[string]bool),
+		skuBarcodeOverrides:   make(map[int]skuBarcodePair),
+		skuBarcodeOriginals:   make(map[int]skuBarcodePair),
 		stockBaseSubstitutions: make(map[int]stockBaseSubstitution),
 		uiState:                defaultSavedUIState(),
 		desktopMode:            desktopMode,
@@ -195,6 +199,8 @@ func (s *AppServer) LoadWorkbookFromPath(filePath string) error {
 	s.supplierOriginals = make(map[int]string)
 	s.nameOverrides = make(map[int]string)
 	s.nameOriginals = make(map[int]string)
+	s.skuBarcodeOverrides = make(map[int]skuBarcodePair)
+	s.skuBarcodeOriginals = make(map[int]skuBarcodePair)
 	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = make(map[string]bool)
 	s.supplierSelectionActive = false
@@ -251,6 +257,8 @@ func (s *AppServer) LoadWorkbookFromBytes(raw []byte, fileName string) error {
 	s.supplierOriginals = make(map[int]string)
 	s.nameOverrides = make(map[int]string)
 	s.nameOriginals = make(map[int]string)
+	s.skuBarcodeOverrides = make(map[int]skuBarcodePair)
+	s.skuBarcodeOriginals = make(map[int]skuBarcodePair)
 	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = make(map[string]bool)
 	s.supplierSelectionActive = false
@@ -278,6 +286,8 @@ func (s *AppServer) ClearDatabase() {
 	s.supplierOriginals = make(map[int]string)
 	s.nameOverrides = make(map[int]string)
 	s.nameOriginals = make(map[int]string)
+	s.skuBarcodeOverrides = make(map[int]skuBarcodePair)
+	s.skuBarcodeOriginals = make(map[int]skuBarcodePair)
 	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = make(map[string]bool)
 	s.supplierSelectionActive = false
@@ -416,6 +426,7 @@ func (s *AppServer) Handler() http.Handler {
 	mux.HandleFunc("/api/orders/sent-marks", s.handleOrderSentMarks)
 	mux.HandleFunc("/api/supplier-override", s.handleSupplierOverride)
 	mux.HandleFunc("/api/name-override", s.handleNameOverride)
+	mux.HandleFunc("/api/sku-override", s.handleSKUBarcodeOverride)
 	mux.HandleFunc("/api/stock-base/status", s.handleStockBaseStatus)
 	mux.HandleFunc("/api/stock-base/catalog", s.handleStockBaseCatalog)
 	mux.HandleFunc("/api/stock-base/upload", s.handleStockBaseUpload)

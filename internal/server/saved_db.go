@@ -537,6 +537,8 @@ func (s *AppServer) restoreSavedDatabaseBytesAtEpoch(raw []byte, displayName str
 	s.overrides = overrides
 	s.nameOverrides = nameOverrides
 	s.nameOriginals = nameOriginals
+	s.skuBarcodeOverrides = make(map[int]skuBarcodePair)
+	s.skuBarcodeOriginals = make(map[int]skuBarcodePair)
 	s.supplierOriginals = supplierOriginals
 	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = selSuppliers

@@ -59,6 +59,19 @@
 
 * {
   box-sizing: border-box;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
+/* Keep drag/resize controls from selecting the page while all UI text remains copyable. */
+.col-resizer,
+.table-order-scrollbar,
+.table-order-scrollbar *,
+.table-scroll-arrow,
+.toolbar-button-cover,
+.toolbar-width-handle {
+  -webkit-user-select: none !important;
+  user-select: none !important;
 }
 
 html, body {
@@ -1021,7 +1034,8 @@ html, body {
   width: 7px;
   cursor: col-resize;
   z-index: 4;
-  user-select: none;
+  -webkit-user-select: none !important;
+  user-select: none !important;
   touch-action: none;
 }
 
@@ -1049,6 +1063,7 @@ html, body {
 body.col-resize-active,
 body.col-resize-active * {
   cursor: col-resize !important;
+  -webkit-user-select: none !important;
   user-select: none !important;
 }
 
@@ -1475,6 +1490,10 @@ body.col-resize-active * {
   font-variant-numeric: tabular-nums;
   padding-top: 1px;
   padding-bottom: 1px;
+}
+.sku-cell:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
 }
 /* Б80: артикул сверху (чуть мельче), штрихкод снизу шрифтом как «Группа»; без разделителя. */
 .sku-cell .sku-main {

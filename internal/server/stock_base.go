@@ -500,6 +500,8 @@ func (s *AppServer) handleStockBaseReplace(w http.ResponseWriter, r *http.Reques
 	s.rawXLSX = updated
 	s.nameOriginals = nameOriginals
 	s.nameOverrides = nameOverrides
+	delete(s.skuBarcodeOverrides, row)
+	delete(s.skuBarcodeOriginals, row)
 	s.stockBaseSubstitutions = stockBaseSubstitutions
 	s.report = report
 	s.dirtySinceSave = true

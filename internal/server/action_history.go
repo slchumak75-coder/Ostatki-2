@@ -22,9 +22,11 @@ type actionHistorySnapshot struct {
 	Suppliers       []string                      `json:"suppliers"`
 	SelectionActive bool                          `json:"selectionActive"`
 	SupplierSubs    map[int]supplierSubstitution  `json:"supplierSubs,omitempty"`
-	NameOverrides   map[int]string                `json:"nameOverrides,omitempty"`
-	NameOriginals   map[int]string                `json:"nameOriginals,omitempty"`
-	StockBaseSubs   map[int]stockBaseSubstitution `json:"stockBaseSubs,omitempty"`
+	NameOverrides       map[int]string                `json:"nameOverrides,omitempty"`
+	NameOriginals       map[int]string                `json:"nameOriginals,omitempty"`
+	SKUBarcodeOverrides map[int]skuBarcodePair         `json:"skuBarcodeOverrides,omitempty"`
+	SKUBarcodeOriginals map[int]skuBarcodePair         `json:"skuBarcodeOriginals,omitempty"`
+	StockBaseSubs       map[int]stockBaseSubstitution `json:"stockBaseSubs,omitempty"`
 }
 
 // History restores working data only, never the frozen reference or workbook.
@@ -54,7 +56,7 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 				subs[row] = supplierSubstitution{Original: original, Current: s.wb.Items[idx].Supplier}
 			}
 		}
-		writeJSON(w, 200, actionHistorySnapshot{WorkbookID: s.historyWorkbookID.Load(), Params: s.params, Overrides: s.overrides, Properties: props, Suppliers: s.sortedSelectedSuppliersLocked(), SelectionActive: s.supplierSelectionActive, SupplierSubs: subs, NameOverrides: s.nameOverridesCopyLocked(), NameOriginals: s.nameOriginalsCopyLocked(), StockBaseSubs: s.stockBaseSubstitutionsCopyLocked()})
+		writeJSON(w, 200, actionHistorySnapshot{WorkbookID: s.historyWorkbookID.Load(), Params: s.params, Overrides: s.overrides, Properties: props, Suppliers: s.sortedSelectedSuppliersLocked(), SelectionActive: s.supplierSelectionActive, SupplierSubs: subs, NameOverrides: s.nameOverridesCopyLocked(), NameOriginals: s.nameOriginalsCopyLocked(), SKUBarcodeOverrides: s.skuBarcodeOverridesCopyLocked(), SKUBarcodeOriginals: s.skuBarcodeOriginalsCopyLocked(), StockBaseSubs: s.stockBaseSubstitutionsCopyLocked()})
 		return
 	}
 	if snap.WorkbookID != s.historyWorkbookID.Load() {
@@ -93,6 +95,26 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	for row, pair := range snap.SKUBarcodeOverrides {
+		if !valid[row] {
+			writeError(w, 400, "неверная строка артикула и штрихкода")
+			return
+		}
+		if _, err := cleanSKUBarcodePair(pair); err != nil {
+			writeError(w, 400, "некорректный артикул или штрихкод: "+err.Error())
+			return
+		}
+	}
+	for row, pair := range snap.SKUBarcodeOriginals {
+		if !valid[row] {
+			writeError(w, 400, "неверная исходная строка артикула и штрихкода")
+			return
+		}
+		if _, err := cleanSKUBarcodePair(pair); err != nil {
+			writeError(w, 400, "некорректный исходный артикул или штрихкод: "+err.Error())
+			return
+		}
+	}
 	for row, sub := range snap.StockBaseSubs {
 		if !valid[row] || math.IsNaN(sub.OriginalPrice) || math.IsInf(sub.OriginalPrice, 0) || sub.OriginalPrice < 0 || math.IsNaN(sub.CurrentPrice) || math.IsInf(sub.CurrentPrice, 0) || sub.CurrentPrice < 0 {
 			writeError(w, 400, "неверная строка подмены товара по базе")
@@ -101,6 +123,7 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 	}
 	oldProps, oldRecords, oldReport := s.properties, s.nomenclature, s.report
 	oldNameOverrides, oldNameOriginals := s.nameOverridesCopyLocked(), s.nameOriginalsCopyLocked()
+	oldSKUBarcodeOverrides, oldSKUBarcodeOriginals := s.skuBarcodeOverridesCopyLocked(), s.skuBarcodeOriginalsCopyLocked()
 	oldStockBaseSubs := s.stockBaseSubstitutionsCopyLocked()
 	oldSubs := make(map[int]supplierSubstitution, len(s.supplierOriginals))
 	for row, original := range s.supplierOriginals {
@@ -122,7 +145,16 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 		writeError(w, 500, "не удалось восстановить название номенклатуры: "+err.Error())
 		return
 	}
+	if err := s.applySKUBarcodeOverridesLocked(snap.SKUBarcodeOverrides, snap.SKUBarcodeOriginals); err != nil {
+		_ = s.applyNameOverridesLocked(oldNameOverrides, oldNameOriginals)
+		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 {
+			s.applySupplierSubstitutionsLocked(oldSubs)
+		}
+		writeError(w, 500, "не удалось восстановить артикул и штрихкод: "+err.Error())
+		return
+	}
 	if err := s.applyStockBaseSubstitutionsLocked(snap.StockBaseSubs); err != nil {
+		_ = s.applySKUBarcodeOverridesLocked(oldSKUBarcodeOverrides, oldSKUBarcodeOriginals)
 		_ = s.applyNameOverridesLocked(oldNameOverrides, oldNameOriginals)
 		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 {
 			s.applySupplierSubstitutionsLocked(oldSubs)
@@ -154,6 +186,7 @@ func (s *AppServer) handleActionHistory(w http.ResponseWriter, r *http.Request) 
 		s.properties = oldProps
 		s.nomenclature = oldRecords
 		_ = s.applyNameOverridesLocked(oldNameOverrides, oldNameOriginals)
+		_ = s.applySKUBarcodeOverridesLocked(oldSKUBarcodeOverrides, oldSKUBarcodeOriginals)
 		_ = s.applyStockBaseSubstitutionsLocked(oldStockBaseSubs)
 		s.report = oldReport
 		if len(oldSubs) > 0 || len(s.supplierOriginals) > 0 {
