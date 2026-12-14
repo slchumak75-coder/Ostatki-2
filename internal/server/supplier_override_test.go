@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/slchumak75-sketch/Ostatki-2/internal/forecast"
+	"github.com/slchumak75-sketch/Ostatki-2/internal/xlsx"
 )
 
 // Подмена поставщика в отдельной строке: значение пишется в книгу,
@@ -134,4 +138,81 @@ func TestSupplierOverrideRowSubstitutionAndHistory(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid row must be 400, got %d", rec.Code)
 	}
+}
+
+func TestSupplierOverridePersistsAcrossSavedDatabaseReload(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	saveDir := t.TempDir()
+	app := New(false)
+	app.SetSaveDir(saveDir)
+	repoFile := filepath.Join("..", "..", "Ведомость с периодом ОК (1).xlsx")
+	if err := app.LoadWorkbookFromPath(repoFile); err != nil {
+		t.Fatal(err)
+	}
+
+	row, original := 0, ""
+	for _, item := range app.wb.Items {
+		if item.Supplier != "" {
+			row, original = item.ExcelRow, item.Supplier
+			break
+		}
+	}
+	if row == 0 {
+		t.Fatal("fixture needs a row with a supplier")
+	}
+	app.mu.Lock()
+	app.overrides[row] = 7
+	app.report = forecast.CalculateExplicit(app.wb, app.params, app.overrides, app.orderExclusionsLocked(app.wb))
+	app.mu.Unlock()
+
+	const replacement = "Подменный поставщик"
+	body, _ := json.Marshal(map[string]any{"excelRow": row, "supplier": replacement})
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/supplier-override", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("supplier-override: %d %s", rec.Code, rec.Body.String())
+	}
+
+	app.mu.Lock()
+	result, err := app.saveDatabaseCoreLocked()
+	app.mu.Unlock()
+	if err != nil {
+		t.Fatalf("save database: %v", err)
+	}
+	saved, err := os.ReadFile(result.FilePath)
+	if err != nil {
+		t.Fatalf("read saved database: %v", err)
+	}
+	snapshot, err := xlsx.ExtractSavedDatabaseSnapshot(saved)
+	if err != nil || snapshot == nil {
+		t.Fatalf("extract saved state: snapshot=%v err=%v", snapshot, err)
+	}
+	if sub, ok := snapshot.SupplierSubstitutions[row]; !ok || sub.Original != original || sub.Current != replacement {
+		t.Fatalf("saved supplier substitution = %+v (ok=%v), want original %q and current %q", sub, ok, original, replacement)
+	}
+
+	restored := New(false)
+	if err := restored.restoreSavedDatabaseBytes(saved, result.FileName, result.FilePath); err != nil {
+		t.Fatalf("restore saved database: %v", err)
+	}
+	idx := findWorkbookItemIndex(restored.wb, row)
+	if idx < 0 || restored.wb.Items[idx].Supplier != replacement {
+		t.Fatalf("saved database lost supplier replacement: row=%d index=%d", row, idx)
+	}
+	if got := restored.supplierOriginals[row]; got != original {
+		t.Fatalf("restored original supplier = %q, want %q", got, original)
+	}
+	if restored.overrides[row] != 7 {
+		t.Fatalf("saved database lost order quantity: got %d, want 7", restored.overrides[row])
+	}
+	for _, item := range restored.report.Items {
+		if item.ExcelRow == row {
+			if item.Supplier != replacement || item.FinalOrderQty != 7 {
+				t.Fatalf("restored report row = supplier %q, qty %d; want %q, 7", item.Supplier, item.FinalOrderQty, replacement)
+			}
+			return
+		}
+	}
+	t.Fatalf("restored report does not contain row %d", row)
 }

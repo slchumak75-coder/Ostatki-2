@@ -83,14 +83,14 @@ w.fetch=async(path,options={})=>{
   if(path==='api/state')return {ok:true,json:async()=>({report})};
   return {ok:true,json:async()=>({})};
 };
-const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,indexReportItems,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,scheduleStockBaseReconciliationForHighlights,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
+const source=fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap();',`  window.__stockBase={state,indexReportItems,toggleStockBaseMode,uploadStockBaseFile,prepareStockBaseCatalog,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,positionStockBasePopover,replaceWithStockBaseProduct,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,scheduleStockBaseReconciliationForHighlights,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI};bootstrap();`);
 w.eval(source);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 (async()=>{
   try{
     await wait();
-    const {state,indexReportItems,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,scheduleStockBaseReconciliationForHighlights,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
+    const {state,indexReportItems,toggleStockBaseMode,prepareStockBaseCatalog,reconcileStockBaseAgainstReport,scheduleStockBaseReconciliation,scheduleStockBaseReconciliationForHighlights,stockBaseSuggestions,stockBaseNameCandidates,stockNameSignature,stockNameScore,showStockBasePopover,positionStockBasePopover,replaceWithStockBaseProduct,refreshStockBasePresentation,syncStockSearchControls,collectParamsFromUI}=w.__stockBase;
     const waitForReconcile=async()=>{
       const deadline=Date.now()+3000;
       while(state.stockBaseReconciling){if(Date.now()>deadline)throw new Error('Timed out waiting for stock-base reconciliation');await new Promise(resolve=>setTimeout(resolve,10));}
@@ -233,11 +233,22 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.ok(!pop.classList.contains('hidden'),'hovering a red name input shows its base suggestions');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,5,'the default popup presents five best replacement options');
     assert.ok(pop.querySelector('table.stock-base-options'),'base suggestions use the same table-style popover as similar products');
-    const savedPopoverSetTimeout=w.setTimeout,savedPopoverClearTimeout=w.clearTimeout;let popoverHideDelay=null,popoverHideCancelled=false;
-    w.setTimeout=(callback,delay)=>delay===1000?(popoverHideDelay=delay,7301):savedPopoverSetTimeout(callback,delay);
+    const positionProbe=d.createElement('div');
+    positionStockBasePopover({getBoundingClientRect:()=>({left:20,right:220,top:100,bottom:124,width:200,height:24})},positionProbe);
+    assert.equal(positionProbe.style.top,'124px','the base popup touches the red cell, leaving no dead strip for the pointer to cross');
+    const savedPopoverSetTimeout=w.setTimeout,savedPopoverClearTimeout=w.clearTimeout;let popoverHideDelay=null,popoverHideCancelled=false,popoverHideScheduleCount=0;
+    w.setTimeout=(callback,delay)=>{if(delay===1000){popoverHideDelay=delay;popoverHideScheduleCount++;return 7301;}return savedPopoverSetTimeout(callback,delay);};
     w.clearTimeout=id=>{if(id===7301)popoverHideCancelled=true;else savedPopoverClearTimeout(id);};
-    nameCell.dispatchEvent(new w.MouseEvent('mouseout',{bubbles:true,relatedTarget:d.body}));
-    assert.equal(popoverHideDelay,1000,'the popup hide delay starts when the pointer leaves the red cell');
+    defaultNameInput.dispatchEvent(new w.MouseEvent('mouseout',{bubbles:true,relatedTarget:nameCell}));
+    assert.equal(popoverHideDelay,null,'moving from the input within the red cell does not start the hide delay');
+    nameCell.dispatchEvent(new w.MouseEvent('mouseout',{bubbles:true,relatedTarget:otherSupplierCell}));
+    assert.equal(popoverHideDelay,1000,'the one-second hide delay starts when the pointer leaves the red cell');
+    otherSupplierCell.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true,relatedTarget:nameCell}));
+    assert.equal(popoverHideCancelled,false,'crossing a neighbouring table row does not cancel the hide delay');
+    assert.ok(!pop.classList.contains('hidden'),'the popup stays available while the pointer crosses the neighbouring row');
+    otherSupplierCell.dispatchEvent(new w.MouseEvent('mouseout',{bubbles:true,relatedTarget:d.body}));
+    assert.equal(popoverHideScheduleCount,1,'moving across another cell does not restart the one-second deadline');
+    assert.equal(popoverHideCancelled,false,'leaving the neighbouring cell does not clear the original deadline');
     pop.dispatchEvent(new w.MouseEvent('mouseenter'));
     assert.equal(popoverHideCancelled,true,'moving into the popup cancels the pending hide delay');
     w.setTimeout=savedPopoverSetTimeout;w.clearTimeout=savedPopoverClearTimeout;

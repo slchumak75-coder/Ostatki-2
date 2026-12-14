@@ -328,6 +328,13 @@ type SavedUIState struct {
 	ScrollY                float64                   `json:"scrollY"`
 }
 
+// SavedSupplierSubstitution хранит текущую и исходную подписи поставщика
+// для одной заменённой строки в сохранённой ведомости.
+type SavedSupplierSubstitution struct {
+	Original string `json:"original"`
+	Current  string `json:"current"`
+}
+
 // SavedDatabaseSnapshot объединяет все расчётные параметры, ручные правки,
 // выбор поставщиков и состояние интерфейса внутри файла сохранённой базы (.xlsx).
 type SavedDatabaseSnapshot struct {
@@ -338,9 +345,10 @@ type SavedDatabaseSnapshot struct {
 	WarehouseLabel          string         `json:"warehouseLabel"`
 	Params                  ForecastParams `json:"params"`
 	Overrides               map[int]int    `json:"overrides"`
-	NameOverrides           map[int]string `json:"nameOverrides,omitempty"`
-	NameOriginals           map[int]string `json:"nameOriginals,omitempty"`
-	SupplierSelectionActive bool           `json:"supplierSelectionActive"`
+	NameOverrides           map[int]string                    `json:"nameOverrides,omitempty"`
+	NameOriginals           map[int]string                    `json:"nameOriginals,omitempty"`
+	SupplierSubstitutions   map[int]SavedSupplierSubstitution `json:"supplierSubstitutions,omitempty"`
+	SupplierSelectionActive bool                              `json:"supplierSelectionActive"`
 	SelectedSuppliers       []string       `json:"selectedSuppliers"`
 	UI                      SavedUIState   `json:"ui"`
 }

@@ -247,6 +247,12 @@ func (s *AppServer) savedDatabaseSnapshotLocked(fileName, warehouseLabel string,
 	for row, qty := range s.overrides {
 		overrides[row] = qty
 	}
+	supplierSubs := make(map[int]model.SavedSupplierSubstitution, len(s.supplierOriginals))
+	for _, item := range s.wb.Items {
+		if original, ok := s.supplierOriginals[item.ExcelRow]; ok && item.Supplier != original {
+			supplierSubs[item.ExcelRow] = model.SavedSupplierSubstitution{Original: original, Current: item.Supplier}
+		}
+	}
 	sourceName := s.sourceFileName
 	if sourceName == "" && s.wb != nil {
 		sourceName = s.wb.FileName
@@ -261,6 +267,7 @@ func (s *AppServer) savedDatabaseSnapshotLocked(fileName, warehouseLabel string,
 		Overrides:               overrides,
 		NameOverrides:           s.nameOverridesCopyLocked(),
 		NameOriginals:           s.nameOriginalsCopyLocked(),
+		SupplierSubstitutions:   supplierSubs,
 		SupplierSelectionActive: s.supplierSelectionActive,
 		SelectedSuppliers:       s.sortedSelectedSuppliersLocked(),
 		UI:                      s.uiState,
@@ -431,6 +438,7 @@ func (s *AppServer) restoreSavedDatabaseBytes(raw []byte, displayName string, di
 	overrides := make(map[int]int)
 	nameOverrides := make(map[int]string)
 	nameOriginals := make(map[int]string)
+	supplierOriginals := make(map[int]string)
 	selSuppliers := make(map[string]bool)
 	selActive := false
 	ui := defaultSavedUIState()
@@ -453,6 +461,12 @@ func (s *AppServer) restoreSavedDatabaseBytes(raw []byte, displayName string, di
 		for row, name := range snap.NameOriginals {
 			if findWorkbookItemIndex(wb, row) >= 0 {
 				nameOriginals[row] = name
+			}
+		}
+		for row, sub := range snap.SupplierSubstitutions {
+			if idx := findWorkbookItemIndex(wb, row); idx >= 0 && sub.Current != sub.Original {
+				wb.Items[idx].Supplier = sub.Current
+				supplierOriginals[row] = sub.Original
 			}
 		}
 		selActive = snap.SupplierSelectionActive
@@ -505,6 +519,7 @@ func (s *AppServer) restoreSavedDatabaseBytes(raw []byte, displayName string, di
 	s.overrides = overrides
 	s.nameOverrides = nameOverrides
 	s.nameOriginals = nameOriginals
+	s.supplierOriginals = supplierOriginals
 	s.stockBaseSubstitutions = make(map[int]stockBaseSubstitution)
 	s.selectedSuppliers = selSuppliers
 	s.supplierSelectionActive = selActive

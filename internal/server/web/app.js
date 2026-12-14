@@ -2816,8 +2816,9 @@
   const STOCK_POPOVER_HIDE_DELAY_MS=1000;
   function cancelStockPopoverHide(){clearTimeout(stockPopoverHideTimer);stockPopoverHideTimer=null;}
   function scheduleStockPopoverHide(){
-    cancelStockPopoverHide();
-    if(stockPopoverPinnedRow===null)stockPopoverHideTimer=setTimeout(hideWarehouseStock,STOCK_POPOVER_HIDE_DELAY_MS);
+    // Отсчёт начинается с первого выхода из ячейки; переход по соседним ячейкам его не перезапускает.
+    if(stockPopoverPinnedRow!==null||stockPopoverHideTimer!==null)return;
+    stockPopoverHideTimer=setTimeout(hideWarehouseStock,STOCK_POPOVER_HIDE_DELAY_MS);
   }
   function hideWarehouseStock(){
     cancelStockPopoverHide();stockPopoverPinnedRow=null;
@@ -3081,7 +3082,7 @@
   function positionStockBasePopover(anchor,pop){
     const viewport=window.visualViewport;
     const bounds={left:(viewport?.offsetLeft||0)+8,top:(viewport?.offsetTop||0)+8,width:Math.max(1,(viewport?.width||window.innerWidth)-16),height:Math.max(1,(viewport?.height||window.innerHeight)-16)};
-    const rect=anchor.getBoundingClientRect(),gap=5,bottom=bounds.top+bounds.height;
+    const rect=anchor.getBoundingClientRect(),gap=0,bottom=bounds.top+bounds.height;
     const width=Math.min(920,bounds.width);
     pop.style.boxSizing='border-box';pop.style.width=`${width}px`;pop.style.maxWidth=`${bounds.width}px`;pop.style.maxHeight=`${bounds.height}px`;pop.style.overflow='auto';
     const measuredHeight=Math.max(Number(pop.scrollHeight)||0,Number(pop.offsetHeight)||0);
@@ -5059,7 +5060,13 @@
     document.addEventListener('mouseover',e=>{
       if(shouldSkipNameEditStockHover(e.target))return;
       const anchor=e.target.closest('[data-stock-row]');
-      if(anchor){cancelStockPopoverHide();if(stockPopoverPinnedRow===null && !anchor.contains(e.relatedTarget))showWarehouseStock(anchor);}
+      if(anchor){
+        // При переходе с красной ячейки курсор может пройти над соседней строкой.
+        // Сохраняем исходный секундный таймер: его отменит вход в поповер или возврат в ячейку.
+        if(stockPopoverHideTimer!==null&&!stockPop.classList.contains('hidden')&&stockPop.classList.contains('stock-base-popover')&&Number(anchor.dataset.stockRow)!==Number(stockPop.dataset.stockBaseSourceRow))return;
+        cancelStockPopoverHide();
+        if(stockPopoverPinnedRow===null && !anchor.contains(e.relatedTarget))showWarehouseStock(anchor);
+      }
     });
     document.addEventListener('mouseout',e=>{
       if(shouldSkipNameEditStockHover(e.target))return;
