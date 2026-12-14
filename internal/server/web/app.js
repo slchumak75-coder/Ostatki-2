@@ -2813,7 +2813,7 @@
   let stockPopoverPinnedRow=null,stockPopoverHideTimer=null,stockBaseReconcileTimer=null,stockBaseCatalogLoadPromise=null;
   const STOCK_BASE_RECONCILE_BATCH_SIZE=512;
   const STOCK_BASE_RECONCILE_DEBOUNCE_MS=1000;
-  const STOCK_POPOVER_HIDE_DELAY_MS=1000;
+  const STOCK_POPOVER_HIDE_DELAY_MS=333;
   function cancelStockPopoverHide(){clearTimeout(stockPopoverHideTimer);stockPopoverHideTimer=null;}
   function scheduleStockPopoverHide(){
     // Отсчёт начинается с первого выхода из ячейки; переход по соседним ячейкам его не перезапускает.
