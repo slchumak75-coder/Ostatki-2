@@ -1484,46 +1484,8 @@ body.col-resize-active * {
   color: var(--text-muted);
 }
 
-.sku-pair-transfer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 8px;
-  margin: 0 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.sku-pair-transfer-help {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.25;
-}
-.sku-pair-transfer-actions {
-  display: flex;
-  flex: none;
-  gap: 5px;
-}
-.sku-pair-transfer-actions .btn {
-  white-space: nowrap;
-}
-.sku-pair-transfer-actions .btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-@media (max-width: 720px) {
-  .sku-pair-transfer-bar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .sku-pair-transfer-actions {
-    align-self: flex-end;
-  }
-}
-
 .sku-cell {
+  position: relative;
   white-space: nowrap;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -1536,6 +1498,47 @@ body.col-resize-active * {
 .sku-cell * {
   -webkit-user-select: text !important;
   user-select: text !important;
+}
+.sku-cell-actions {
+  position: absolute;
+  inset: 1px 2px;
+  z-index: 8;
+  display: none;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+}
+.sku-cell:hover .sku-cell-actions {
+  display: grid;
+}
+.sku-cell-action {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+.sku-cell-action:not(:disabled):hover {
+  border-color: var(--beige-border);
+  background: var(--beige-hover);
+  color: var(--beige-text);
+}
+.sku-cell-action:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 .sku-cell:focus-visible {
   outline: 1px solid var(--primary);

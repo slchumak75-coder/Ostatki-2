@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Заказ — Вариант 7.78 • Управление закупками • Рейтинг • SBA</title>
+  <title>Заказ — Вариант 7.79 • Управление закупками • Рейтинг • SBA</title>
   <link rel="icon" type="image/png" href="app-icon.png?v=8" />
   <link rel="stylesheet" href="styles.css?v=4.42" />
 </head>
@@ -32,7 +32,7 @@
         <div class="brand-title-row">
           <h1>Заказ</h1>
           <span class="brand-date" id="brandCurrentDate" title="Текущая дата"></span>
-          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.78</span>
+          <span class="brand-date" id="brandVersion" title="Индекс сборки">Вариант 7.79</span>
           <span class="file-meta"><span id="fileMetaLine">Загрузка ведомости…</span><span id="safetyStatus" role="status" aria-live="polite"></span><span id="stockBaseStatus" role="status" aria-live="polite"></span></span>
         </div>
       </div>
@@ -241,13 +241,6 @@
   <main class="workspace">
     <!-- ВКЛАДКА 1: ОСНОВНАЯ ТАБЛИЦА ВЕДОМОСТИ (заголовки столбцов в режиме Excel «Фильтр») -->
     <section class="tab-view active" id="view-table">
-      <div class="sku-pair-transfer-bar" role="group" aria-label="Перенос артикула и штрихкода">
-        <span class="sku-pair-transfer-help" id="skuPairTransferStatus" role="status" aria-live="polite">Для переноса нажмите ячейку «Артикул», выберите «Копировать пару», затем выберите целевую ячейку и нажмите «Вставить пару».</span>
-        <div class="sku-pair-transfer-actions">
-          <button class="btn btn-beige btn-sm" id="btnCopySkuPair" type="button" disabled title="Скопировать артикул и штрихкод выбранной строки">Копировать пару</button>
-          <button class="btn btn-beige btn-sm" id="btnPasteSkuPair" type="button" disabled title="Перезаписать артикул и штрихкод в выбранной строке">Вставить пару</button>
-        </div>
-      </div>
       <div class="table-scroll-shell">
       <div class="table-container statement-surface" id="tableScrollContainer">
         <table class="data-table" id="itemsTable">

@@ -143,6 +143,26 @@
     ovColWidths: null,
   };
 
+  let copiedSkuBarcodePair = null;
+  let copiedSkuBarcodePairEpoch = null;
+  let copiedSkuBarcodePairWorkbookId = null;
+  const currentSkuWorkbookId = () => Number(state.historyWorkbookId) || 0;
+  function currentCopiedSkuBarcodePair() {
+    if (!copiedSkuBarcodePair) return null;
+    if (copiedSkuBarcodePairEpoch !== state.clientEpoch || copiedSkuBarcodePairWorkbookId !== currentSkuWorkbookId()) {
+      copiedSkuBarcodePair = null;
+      copiedSkuBarcodePairEpoch = null;
+      copiedSkuBarcodePairWorkbookId = null;
+      return null;
+    }
+    return copiedSkuBarcodePair;
+  }
+  function storeCopiedSkuBarcodePair(pair) {
+    copiedSkuBarcodePair = {sku:String(pair?.sku ?? ''), barcode:String(pair?.barcode ?? '')};
+    copiedSkuBarcodePairEpoch = state.clientEpoch;
+    copiedSkuBarcodePairWorkbookId = currentSkuWorkbookId();
+    return copiedSkuBarcodePair;
+  }
   let referenceDate='',referenceName='',referenceError='',referenceLoading=false,dialogBusy=false,workRevision=0;
   function renderSafetyStatus(){
     const target=el('safetyStatus');if(!target)return;
@@ -2210,14 +2230,15 @@
     const supOverridden = supOriginal !== null && String(supOriginal) !== String(it.supplier || '');
     const supBtnTitle = supOverridden ? `Вернуть исходного поставщика: ${esc(supOriginal)}` : 'Заменить поставщика в строке';
     const supCellTitle = esc(it.supplier) + (supOverridden ? ` (было: ${esc(supOriginal)})` : '');
+    const skuPasteDisabled = currentCopiedSkuBarcodePair() ? '' : ' disabled';
 
     return `<tr data-row="${it.excelRow}" class="${rowCls}">
       <td class="plus-cell"><input type="checkbox" class="plus-input${hasPlus ? ' has-plus' : ''}" ${hasPlus ? 'checked' : ''} data-plus-row="${it.excelRow}" title="Отметить галочкой для выгрузки «Старьё»" aria-label="Отметить галочку" /></td>
       <td class="row-number-cell">${index + 1}</td>
       <td class="wh-cell${whCellTintClass(it.warehouse)}" title="${esc(it.warehouse)}">${esc(it.warehouse)}</td>
       <td class="grp-cell" title="${esc(it.group)}">${esc(it.group)}</td>
-      <td class="sku-cell" tabindex="0" aria-label="Артикул ${esc(it.sku || '')}; штрихкод ${esc(it.barcode || '')}" title="Кликните в ячейку, затем Ctrl+C — скопировать артикул и штрихкод; в другой ячейке Ctrl+V — заменить оба значения. Текст можно выделить мышью"><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод">${esc(it.barcode || '')}</span></td>
-      <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><div class="name-cell-content"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" title="Редактирование: ввод; копирование/вставка — Ctrl+C / Ctrl+V" value="${esc(it.name)}" />${stockBaseReplacementMark(it.excelRow)}</div>${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
+      <td class="sku-cell" tabindex="0" aria-label="Артикул ${esc(it.sku || '')}; штрихкод ${esc(it.barcode || '')}" title="Наведите курсор и нажмите «Копировать». Для замены наведите курсор на другую ячейку и нажмите «Вставить»."><span class="sku-main" data-copy-sku="${esc(it.sku)}" title="Артикул">${esc(it.sku)}</span><span class="sku-barcode" data-copy-barcode="${esc(it.barcode || '')}" title="Штрихкод">${esc(it.barcode || '')}</span><span class="sku-cell-actions" role="group" aria-label="Действия с артикулом и штрихкодом"><button class="sku-cell-action sku-cell-copy-action" type="button" data-sku-action="copy" title="Скопировать артикул и штрихкод из этой ячейки" aria-label="Копировать артикул и штрихкод">Копировать</button><button class="sku-cell-action sku-cell-paste-action" type="button" data-sku-action="paste" title="Заменить артикул и штрихкод в этой ячейке" aria-label="Вставить артикул и штрихкод"${skuPasteDisabled}>Вставить</button></span></td>
+      <td class="name-cell${stockBaseUnavailable?' stock-base-unavailable':''}" data-stock-row="${it.excelRow}" tabindex="0" aria-describedby="warehouseStockPopover"><div class="name-cell-content"><input class="name-edit-input" type="text" data-edit-name="${it.excelRow}" aria-label="Номенклатура, строка ${it.excelRow}" spellcheck="false" autocomplete="off" maxlength="500" value="${esc(it.name)}" />${stockBaseReplacementMark(it.excelRow)}</div>${state.comparison?.get(it.excelRow)?.reason?`<div class="comparison-reason">${esc(state.comparison.get(it.excelRow).reason)}</div>`:''}</td>
       <td class="unit-cell">шт.</td>
       <td class="seg-cell" data-rating-row="${it.excelRow}"><span class="seg-pill seg-${segNum}" data-rating-row="${it.excelRow}">${segNum}</span></td>
       <td class="num-col col-5digits">${fmtInt(it.sumSalesLast12M)}</td>
@@ -4007,195 +4028,15 @@
 
   function bindEvents() {
     initTableOrderScrollbar();
-    // Любое выделение интерфейса копируется штатно. Для переноса полной пары
-    // есть и Ctrl+C/Ctrl+V, и явные кнопки над таблицей — они не зависят от
-    // того, разрешил ли WebView доступ к системному буферу обмена.
-    let skuCopyExecCommandInProgress = false;
-    async function copyTextToClipboard(text, successToast) {
-      let ok = true;
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error('Clipboard API недоступен');
-        await navigator.clipboard.writeText(text);
-      } catch (_) {
-        let ta = null;
-        try {
-          ta = document.createElement('textarea');
-          ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-          document.body.appendChild(ta); ta.select();
-          skuCopyExecCommandInProgress = true;
-          try { ok = document.execCommand('copy'); }
-          finally { skuCopyExecCommandInProgress = false; }
-        } catch (__) { skuCopyExecCommandInProgress = false; ok = false; }
-        finally { ta?.remove(); }
-      }
-      showToast(ok ? successToast : 'Буфер Windows недоступен. Пара сохранена в программе — нажмите «Вставить пару».');
-      return ok;
-    }
     const tableBody = el('tableBody');
-    const skuPairTransferStatus = el('skuPairTransferStatus');
-    const copySkuPairButton = el('btnCopySkuPair');
-    const pasteSkuPairButton = el('btnPasteSkuPair');
     const skuCellPair = cell => ({
       sku: cell?.querySelector('[data-copy-sku]')?.dataset.copySku || '',
       barcode: cell?.querySelector('[data-copy-barcode]')?.dataset.copyBarcode || '',
     });
-    const skuPairClipboardText = pair => `${pair.sku}\t${pair.barcode}`;
-    // This app-local buffer is the fallback when a WebView blocks Clipboard API.
-    let lastCopiedSkuClipboardText = null;
-    let lastCopiedSkuClipboardEpoch = null;
-    let lastCopiedSkuWorkbookId = null;
-    let selectedSkuExcelRow = null;
-    let selectedSkuSelectionEpoch = state.clientEpoch;
-    const cleanSkuClipboardPart = value => String(value ?? '')
-      .replace(/[\r\n\t]/g, ' ')
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
-      .trim()
-      .slice(0, 500);
-    function parseSkuPairClipboardText(text) {
-      const normalized = String(text ?? '').replace(/\r\n?/g, '\n');
-      const hasTab = normalized.includes('\t');
-      const fields = hasTab ? normalized.split('\t') : normalized.split('\n');
-      const hasBarcode = hasTab || fields.slice(1).some(value => value !== '');
-      return {sku: cleanSkuClipboardPart(fields[0]), barcode: cleanSkuClipboardPart(fields[1] ?? ''), hasBarcode};
+    function syncSkuCellPasteButtons() {
+      const canPaste = Boolean(currentCopiedSkuBarcodePair());
+      tableBody.querySelectorAll('[data-sku-action="paste"]').forEach(button => { button.disabled = !canPaste; });
     }
-    const currentSkuWorkbookId = () => Number(state.historyWorkbookId) || 0;
-    function expireStaleSkuClipboard() {
-      if (lastCopiedSkuClipboardText == null) return;
-      if (lastCopiedSkuClipboardEpoch === state.clientEpoch && lastCopiedSkuWorkbookId === currentSkuWorkbookId()) return;
-      lastCopiedSkuClipboardText = null;
-      lastCopiedSkuClipboardEpoch = null;
-      lastCopiedSkuWorkbookId = null;
-    }
-    function currentSkuClipboardText() {
-      expireStaleSkuClipboard();
-      return lastCopiedSkuClipboardText;
-    }
-    function currentSelectedSkuRow() {
-      if (selectedSkuSelectionEpoch !== state.clientEpoch) return null;
-      const row = Number(selectedSkuExcelRow);
-      return Number.isInteger(row) && row > 0 ? row : null;
-    }
-    function selectedSkuItem() {
-      const row = currentSelectedSkuRow();
-      return row == null ? null : state.report?.items?.find(item => Number(item.excelRow) === row) || null;
-    }
-    function syncSkuPairTransferControls(message) {
-      expireStaleSkuClipboard();
-      const hasSelectedRow = Boolean(selectedSkuItem());
-      if (copySkuPairButton) copySkuPairButton.disabled = !hasSelectedRow;
-      if (pasteSkuPairButton) pasteSkuPairButton.disabled = !hasSelectedRow || lastCopiedSkuClipboardText == null;
-      if (message !== undefined && skuPairTransferStatus) skuPairTransferStatus.textContent = message;
-    }
-    function setSelectedSkuCell(cell) {
-      const row = Number(cell?.closest('tr[data-row]')?.dataset.row);
-      if (!Number.isInteger(row) || row <= 0) return;
-      selectedSkuExcelRow = row;
-      selectedSkuSelectionEpoch = state.clientEpoch;
-      syncSkuPairTransferControls(currentSkuClipboardText() == null
-        ? `Выбрана строка ${row}. Нажмите «Копировать пару», чтобы скопировать артикул и штрихкод.`
-        : `Выбрана строка ${row}. Нажмите «Вставить пару», чтобы заменить оба значения.`);
-    }
-    function rememberSkuPair(pair) {
-      lastCopiedSkuClipboardText = skuPairClipboardText(pair);
-      lastCopiedSkuClipboardEpoch = state.clientEpoch;
-      lastCopiedSkuWorkbookId = currentSkuWorkbookId();
-      return lastCopiedSkuClipboardText;
-    }
-    function clearSkuPairClipboard() {
-      lastCopiedSkuClipboardText = null;
-      lastCopiedSkuClipboardEpoch = null;
-      lastCopiedSkuWorkbookId = null;
-      syncSkuPairTransferControls('Буфер ячейки очищен. Выберите строку и скопируйте пару заново.');
-    }
-    function copySkuPair(pair, row = null) {
-      const text = rememberSkuPair(pair);
-      syncSkuPairTransferControls(`Пара скопирована${row ? ` из строки ${row}` : ''}. Выберите целевую ячейку и нажмите «Вставить пару».`);
-      copyTextToClipboard(text, 'Артикул и штрихкод скопированы');
-    }
-    // Если пользователь переключился в другое приложение, следующая вставка
-    // должна учитывать его системный буфер, а не старую пару из этой ведомости.
-    window.addEventListener('blur', clearSkuPairClipboard);
-    // KeyboardEvent.key зависит от раскладки («с»/«м»), а code — от физической клавиши.
-    const matchesClipboardShortcutKey = (event, latinKey, localizedKey) => {
-      const key=String(event.key||'').toLowerCase();
-      return event.code===`Key${latinKey.toUpperCase()}`||key===latinKey||key===localizedKey;
-    };
-    const focusedSkuCell = () => document.activeElement?.closest?.('.sku-cell') || null;
-    function selectionSkuCell(selection) {
-      if (!selection || selection.isCollapsed) return null;
-      for (const node of [selection.anchorNode, selection.focusNode]) {
-        const element = node?.nodeType === 1 ? node : node?.parentElement;
-        const cell = element?.closest?.('.sku-cell');
-        if (cell) return cell;
-      }
-      return null;
-    }
-    function selectionTouchesSkuCell(selection, cell) {
-      if (!selection || selection.isCollapsed || !cell) return false;
-      for (const node of [selection.anchorNode, selection.focusNode]) {
-        const element = node?.nodeType === 1 ? node : node?.parentElement;
-        if (element && cell.contains(element)) return true;
-      }
-      return false;
-    }
-    tableBody.addEventListener('focusin', e => {
-      const cell = e.target.closest?.('.sku-cell');
-      if (cell) setSelectedSkuCell(cell);
-    });
-    tableBody.addEventListener('click', e => {
-      const cell = e.target.closest?.('.sku-cell');
-      if (!cell) return;
-      setSelectedSkuCell(cell);
-      // Фокус нужен клавиатурным сокращениям. Сам клик ничего не копирует:
-      // выбор ячейки назначения не должен заменять уже скопированную пару.
-      try { cell.focus({preventScroll:true}); } catch (_) { cell.focus(); }
-      e.stopPropagation();
-    }, true);
-    copySkuPairButton?.addEventListener('click', () => {
-      const item = selectedSkuItem();
-      if (!item) return;
-      const row = currentSelectedSkuRow();
-      copySkuPair({sku:String(item.sku ?? ''), barcode:String(item.barcode ?? '')}, row);
-    });
-    document.addEventListener('keydown', e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !matchesClipboardShortcutKey(e,'c','с')) return;
-      const cell = focusedSkuCell();
-      const selection = window.getSelection?.();
-      if (!cell || (selection && !selection.isCollapsed && selection.toString() && !selectionTouchesSkuCell(selection, cell))) return;
-      e.preventDefault();
-      setSelectedSkuCell(cell);
-      copySkuPair(skuCellPair(cell), Number(cell.closest('tr[data-row]')?.dataset.row) || null);
-    }, true);
-    document.addEventListener('copy', e => {
-      const selection = window.getSelection?.();
-      const selectedText = selection && !selection.isCollapsed ? selection.toString() : '';
-      const selectedCell = selectionSkuCell(selection);
-      if (selectedText && !selectedCell) {
-        // Обычный выделенный текст интерфейса копируется как есть.
-        if (!skuCopyExecCommandInProgress) clearSkuPairClipboard();
-        if (e.clipboardData?.setData) {
-          try {
-            e.clipboardData.setData('text/plain', selectedText);
-            e.preventDefault();
-          } catch (_) {}
-        }
-        return;
-      }
-      const cell = selectedCell || e.target?.closest?.('.sku-cell') || focusedSkuCell();
-      if (!cell) {
-        if (!skuCopyExecCommandInProgress) clearSkuPairClipboard();
-        return;
-      }
-      setSelectedSkuCell(cell);
-      const text = rememberSkuPair(skuCellPair(cell));
-      syncSkuPairTransferControls(`Пара скопирована. Выберите целевую ячейку и нажмите «Вставить пару».`);
-      if (!e.clipboardData?.setData) return;
-      try {
-        e.clipboardData.setData('text/plain', text);
-        e.preventDefault();
-      } catch (_) {}
-    }, true);
-
     let skuBarcodeEditQueue = Promise.resolve();
     function applySkuBarcodeEditResult(env, row, pair, anchor) {
       const returnedItem = env?.report?.items?.find(item => Number(item.excelRow) === row);
@@ -4207,23 +4048,17 @@
       window.SalesCharts?.update(state.report);
       refreshExcelTable(anchor, {refreshKpis:false, refreshFilterDropdowns:true, refreshOrderButtons:false});
       if (state.stockBaseMode && state.stockBaseRecords.length && comparisonInputsChanged) scheduleStockBaseReconciliation();
-      const updatedCell = tableBody.querySelector(`tr[data-row="${row}"] .sku-cell`);
-      if (updatedCell) updatedCell.focus({preventScroll:true});
       state.hasUnsavedChanges = true;
-      syncSkuPairTransferControls(`Артикул и штрихкод заменены в строке ${row}. Данные программы обновлены.`);
+      syncSkuCellPasteButtons();
       showToast('Артикул и штрихкод обновлены');
     }
-    function queueSkuBarcodePasteForRow(row, text) {
-      const parsedPair = parseSkuPairClipboardText(text);
+    function queueSkuBarcodePasteForRow(row, copiedPair) {
       const currentItem = state.report?.items?.find(item => Number(item.excelRow) === row);
       if (!currentItem) {
         showToast(`Не найдена строка ${row} для вставки артикула и штрихкода`);
         return;
       }
-      const pair = {
-        sku: parsedPair.sku,
-        barcode: parsedPair.hasBarcode ? parsedPair.barcode : String(currentItem.barcode ?? ''),
-      };
+      const pair = {sku:String(copiedPair.sku ?? ''), barcode:String(copiedPair.barcode ?? '')};
       const anchor = captureTableAnchor();
       const epoch = state.clientEpoch;
       const workbookId = Number(state.historyWorkbookId) || 0;
@@ -4239,44 +4074,47 @@
           if (epoch !== state.clientEpoch || workbookId !== (Number(state.historyWorkbookId) || 0)) return;
           applySkuBarcodeEditResult(env, row, pair, anchor);
         } catch (err) {
-          syncSkuPairTransferControls(`Не удалось обновить строку ${row}. Проверьте сообщение программы и повторите вставку.`);
           showToast(`Не удалось вставить артикул и штрихкод: ${err.message}`);
         }
       });
     }
-    function queueSkuBarcodePaste(cell, text) {
-      const row = Number(cell?.closest('tr[data-row]')?.dataset.row);
-      if (!Number.isInteger(row) || row <= 0) return;
-      queueSkuBarcodePasteForRow(row, text);
-    }
-    pasteSkuPairButton?.addEventListener('click', () => {
-      const row = currentSelectedSkuRow();
-      const text = currentSkuClipboardText();
-      if (row == null || text == null) return;
-      syncSkuPairTransferControls(`Вставляю пару в строку ${row}…`);
-      queueSkuBarcodePasteForRow(row, text);
+    tableBody.addEventListener('mouseover', e => {
+      if (e.target.closest?.('.sku-cell')) syncSkuCellPasteButtons();
     });
-    // A non-editable table cell may not receive Ctrl+V in every WebView. If the
-    // app has a copied pair, route the shortcut through the same overwrite API.
-    document.addEventListener('keydown', e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !matchesClipboardShortcutKey(e,'v','м')) return;
-      const cell = focusedSkuCell();
-      const text = currentSkuClipboardText();
-      if (!cell || text == null) return;
-      e.preventDefault();
-      setSelectedSkuCell(cell);
-      queueSkuBarcodePaste(cell, text);
-    }, true);
-    document.addEventListener('paste', e => {
-      const cell = e.target?.closest?.('.sku-cell') || focusedSkuCell();
+    tableBody.addEventListener('click', e => {
+      const action = e.target.closest?.('[data-sku-action]');
+      const cell = action?.closest('.sku-cell') || e.target.closest?.('.sku-cell');
       if (!cell) return;
-      const text = e.clipboardData?.getData('text/plain');
-      if (text == null || text === '') return;
-      e.preventDefault();
-      if (text !== currentSkuClipboardText()) clearSkuPairClipboard();
-      queueSkuBarcodePaste(cell, text);
+      if (action) {
+        const row = Number(cell.closest('tr[data-row]')?.dataset.row);
+        if (action.dataset.skuAction === 'copy' && Number.isInteger(row) && row > 0) {
+          storeCopiedSkuBarcodePair(skuCellPair(cell));
+          syncSkuCellPasteButtons();
+          showToast('Артикул и штрихкод скопированы');
+        } else if (action.dataset.skuAction === 'paste' && Number.isInteger(row) && row > 0) {
+          const copiedPair = currentCopiedSkuBarcodePair();
+          if (copiedPair) queueSkuBarcodePasteForRow(row, copiedPair);
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      // Обычный клик только фокусирует ячейку; копирование и вставка — кнопками,
+      // которые появляются при наведении курсора на каждую ячейку артикула.
+      try { cell.focus({preventScroll:true}); } catch (_) { cell.focus(); }
+      e.stopPropagation();
     }, true);
-    syncSkuPairTransferControls();
+    // Обычный выделенный текст интерфейса по-прежнему копируется штатно.
+    document.addEventListener('copy', e => {
+      const selection = window.getSelection?.();
+      const selectedText = selection && !selection.isCollapsed ? selection.toString() : '';
+      if (!selectedText || !e.clipboardData?.setData) return;
+      try {
+        e.clipboardData.setData('text/plain', selectedText);
+        e.preventDefault();
+      } catch (_) {}
+    }, true);
+    syncSkuCellPasteButtons();
 
     let nameEditQueue = Promise.resolve();
     function applyNameEditResult(env, row, value, input) {
