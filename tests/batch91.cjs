@@ -3,7 +3,8 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 // Б91: исправления окон «Задвоенный товар»/«Неактуальный товар» (релиз 7.35):
 // «ОК» — только за настоящее полное совпадение; галочка «неактуальный» («+»);
 // таблицы на весь экран; живое обновление без «Найти заново»; у неактуальных
-// убран столбец продаж; в обоих окнах — «Сохранить в Excel».
+// убран столбец продаж; в обоих окнах — «Сохранить в Excel». Также проверяется,
+// что отметка одной строки не переходит на задвоенную строку того же склада.
 const dom=new JSDOM(fs.readFileSync('internal/server/web/index.html','utf8'),{url:'http://app.test',runScripts:'outside-only',pretendToBeVisual:true});
 const w=dom.window,d=w.document;
 w.scrollTo=()=>{};w.setInterval=()=>1;
@@ -19,22 +20,38 @@ const items=[
  mk(12,'','','Грунтовка глубокая 5л','Мир',8,4,Array(12).fill(1)),
  mk(13,'','','Грунтовка глубокая 5л','Мир',9,6,Array(12).fill(1)), // название совпало целиком — «ОК»
  mk(16,'','','Краска белая матовая 1л','Мир',5,2,Array(12).fill(1)), // похожа на 10/11 на 80%
+ mk(17,'009','999','Заклёпки 10мм','Мир',10,40,[5,5,0,0,0,0,0,0,0,0,0,0]), // дубль: один склад, один ключ
+ mk(18,'009','999','Заклёпки 10мм','Мир',10,40,[5,5,0,0,0,0,0,0,0,0,0,0]), // дубль: отметка должна быть отдельной
  mk(14,'007','777','Гвозди 100мм','Мир',10,40,[5,5,0,0,0,0,0,0,0,0,0,0]),    // неактуальный: молчит 10 мес
  mk(15,'008','888','Шурупы 50мм','Мир',0,25,quiet),                            // новый
 ];
 const report={fileName:'Т.xlsx',items,periods,params:{},warehouses:[],groups:[],suppliers:[]};
 const fetchCalls=[];
+const storedProperties={};
+const storedMarkStocks={};
 w.fetch=async(path,opts={})=>{
  fetchCalls.push({path,opts});
  if(path==='api/export/scan-table')return {ok:true,blob:async()=>new w.Blob(['xlsx']),headers:{get:(h)=>/content-disposition/i.test(h)?"attachment; filename*=UTF-8''scan.xlsx":null},json:async()=>({})};
- if(path==='api/properties')return {ok:true,json:async()=>({properties:{},etalonLoaded:false})};
+ if(path==='api/properties'){
+  if(opts.method==='POST'){
+   const body=JSON.parse(opts.body||'{}');
+   for(const key of body.removeKeys||[]){delete storedProperties[key];delete storedMarkStocks[key];}
+   for(const [key,value] of Object.entries(body.properties||{})){
+    storedProperties[key]=value;
+    if(!value)delete storedMarkStocks[key];
+   }
+   for(const [key,stock] of Object.entries(body.markStocks||{}))if(stock>0&&storedProperties[key])storedMarkStocks[key]=stock;
+   return {ok:true,json:async()=>({persisted:Boolean(body.persist)})};
+  }
+  return {ok:true,json:async()=>({properties:{...storedProperties},markStocks:{...storedMarkStocks},etalonLoaded:false})};
+ }
  return {ok:true,json:async()=>({report})};
 };
 w.eval(fs.readFileSync('internal/server/web/app.js','utf8'));
 const css=fs.readFileSync('internal/server/web/styles.css','utf8');
 const tick=(ms=80)=>new Promise(r=>setTimeout(r,ms));
 const rowsText=(id)=>[...d.querySelectorAll(`#${id} tr`)].map(tr=>tr.textContent);
-(async()=>{try{
+(async()=>{const extraWindows=[];try{
  await tick();
  // Кнопок «Найти заново»/«Показать» больше нет; экспорт есть.
  assert.equal(d.getElementById('btnDupRescan'),null,'Б91: кнопки «Найти заново» нет');
@@ -95,6 +112,51 @@ const rowsText=(id)=>[...d.querySelectorAll(`#${id} tr`)].map(tr=>tr.textContent
  d.getElementById('btnStaleProducts').click();await tick();
  const chk3=d.querySelector('#staleResults input[data-scan-mark="14"]');
  assert.ok(chk3&&chk3.checked,'Б91: отметка «неактуальный» сохранилась после переоткрытия окна');
+ // Одинаковый SKU/склад образует общий ключ, но каждая строка получает свою отметку.
+ const dupMarkA=d.querySelector('#staleResults input[data-scan-mark="17"]');
+ const dupMarkB=d.querySelector('#staleResults input[data-scan-mark="18"]');
+ assert.ok(dupMarkA&&dupMarkB,'Б99: обе задвоенные строки видны в таблице неактуальных');
+ dupMarkA.checked=true;dupMarkA.dispatchEvent(new w.Event('change',{bubbles:true}));await tick(150);
+ d.getElementById('btnStaleOk').click();await tick();
+ d.getElementById('btnStaleProducts').click();await tick();
+ const reopenedA=d.querySelector('#staleResults input[data-scan-mark="17"]');
+ const reopenedB=d.querySelector('#staleResults input[data-scan-mark="18"]');
+ assert.ok(reopenedA?.checked,'Б99: отметка выбранной строки сохранилась после переоткрытия');
+ assert.ok(reopenedB&&!reopenedB.checked,'Б99: отметка не распространилась на задвоенную строку');
+ const duplicateSavedMarks=Object.entries(storedProperties).filter(([key,value])=>key.includes('"duplicate-row"')&&value===true);
+ assert.equal(duplicateSavedMarks.length,1,'Б99: на сервер сохранена одна точечная отметка для пары');
+ assert.ok(duplicateSavedMarks[0][0].endsWith(',17]'),'Б99: сохранённый ключ указывает на выбранную строку');
+ // Полный перезапуск клиента: сохранённая строка остаётся отмеченной даже при загруженном шаблоне.
+ const openFreshClient=async({properties,markStocks={},etalonLoaded=false,env}={})=>{
+  const freshDom=new JSDOM(fs.readFileSync('internal/server/web/index.html','utf8'),{url:'http://app.test',runScripts:'outside-only',pretendToBeVisual:true});
+  const fw=freshDom.window,fd=fw.document;
+  extraWindows.push(fw);
+  fw.scrollTo=()=>{};fw.setInterval=()=>1;fw.URL.createObjectURL=()=>'blob:fake';fw.URL.revokeObjectURL=()=>{};
+  fw.fetch=async(path,opts={})=>{
+   if(path==='api/properties')return {ok:true,json:async()=>opts.method==='POST'?{persisted:true}:{properties:{...properties},markStocks:{...markStocks},etalonLoaded,etalonProperties:{}}};
+   if(path==='api/state')return {ok:true,json:async()=>env||{report:JSON.parse(JSON.stringify(report))}};
+   return {ok:true,json:async()=>({})};
+  };
+  fw.eval(fs.readFileSync('internal/server/web/app.js','utf8'));
+  await tick(200);
+  return {dom:freshDom,w:fw,d:fd};
+ };
+ const reloaded=await openFreshClient({properties:storedProperties,markStocks:storedMarkStocks,etalonLoaded:true});
+ reloaded.d.getElementById('btnStaleProducts').click();await tick(120);
+ const loadedA=reloaded.d.querySelector('#staleResults input[data-scan-mark="17"]');
+ const loadedB=reloaded.d.querySelector('#staleResults input[data-scan-mark="18"]');
+ assert.ok(loadedA?.checked,'Б99: точечная отметка восстановилась после полного перезапуска');
+ assert.ok(loadedB&&!loadedB.checked,'Б99: после перезапуска задвоенная строка осталась без отметки');
+ // Старый общий ключ и сохранённый uiState с двумя строками неоднозначны — не переносим галочки на обе.
+ const legacyKey=JSON.stringify(['sku','009','Мир']);
+ const legacy=await openFreshClient({properties:{[legacyKey]:true},markStocks:{[legacyKey]:40},env:{
+  report:JSON.parse(JSON.stringify(report)),savedFileName:'Т.xlsx',
+  uiState:{sourceFileName:'Т.xlsx',staryoRows:[17,18]},
+ }});
+ legacy.d.getElementById('btnStaleProducts').click();await tick(120);
+ const legacyA=legacy.d.querySelector('#staleResults input[data-scan-mark="17"]');
+ const legacyB=legacy.d.querySelector('#staleResults input[data-scan-mark="18"]');
+ assert.ok(legacyA&&!legacyA.checked&&legacyB&&!legacyB.checked,'Б99: неоднозначная старая отметка не размножается на дубликаты');
  // Экспорт неактуальных.
  fetchCalls.length=0;
  d.getElementById('btnStaleExport').click();await tick(150);
@@ -102,4 +164,4 @@ const rowsText=(id)=>[...d.querySelectorAll(`#${id} tr`)].map(tr=>tr.textContent
  assert.ok(exp2,'Б91: экспорт неактуальных ушёл на сервер');
  assert.ok(!JSON.parse(exp2.opts.body).headers.join().includes('Продажи'),'Б91: в Excel неактуальных нет столбца продаж');
  console.log('BATCH-91: duplicates/stale fixes: OK');
-}catch(e){console.error(e);process.exitCode=1;}finally{w.close();}})();
+}catch(e){console.error(e);process.exitCode=1;}finally{w.close();for(const extraWindow of extraWindows)extraWindow.close();}})();

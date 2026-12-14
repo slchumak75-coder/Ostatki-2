@@ -287,33 +287,86 @@
   let acknowledgedProperties = {};
   let propertiesDirty = false;
   let propertiesRevision = 0;
-  function propertyKey(it) {
+  let propertyKeyIndexReport = null;
+  let duplicatePropertyKeyBases = new Set();
+  function propertyKeyBase(it) {
     const sku = String(it.sku || '').trim();
     return sku ? JSON.stringify(['sku', sku, String(it.warehouse || '').trim()]) : JSON.stringify(['name', String(it.group || '').trim(), String(it.name || '').trim(), String(it.warehouse || '').trim()]);
   }
+  function invalidatePropertyKeyIndex() {
+    propertyKeyIndexReport = null;
+    duplicatePropertyKeyBases = new Set();
+  }
+  function refreshDuplicatePropertyKeyIndex() {
+    if (propertyKeyIndexReport === state.report) return;
+    const counts = new Map();
+    for (const item of state.report?.items || []) {
+      const base = propertyKeyBase(item);
+      counts.set(base, (counts.get(base) || 0) + 1);
+    }
+    duplicatePropertyKeyBases = new Set([...counts].filter(([,count]) => count > 1).map(([base]) => base));
+    propertyKeyIndexReport = state.report;
+  }
+  function propertyKey(it) {
+    const base = propertyKeyBase(it);
+    refreshDuplicatePropertyKeyIndex();
+    // Marks normally follow SKU+warehouse (or group+name+warehouse), but two
+    // rows with the same key in one workbook must remain independently marked.
+    return duplicatePropertyKeyBases.has(base)
+      ? JSON.stringify(['duplicate-row', base, Number(it.excelRow) || 0])
+      : base;
+  }
   function applyNomenclatureProperties() {
     if (!state.report) return;
-    // Однократный перенос старых общих отметок в отдельные свойства известных складов.
-    const migrated = new Set();
-    for (const it of state.report.items) {
-      const parts = JSON.parse(propertyKey(it)); parts.pop();
-      const oldKey = JSON.stringify(parts);
-      if (Object.hasOwn(nomenclatureProperties, oldKey)) {
-        const key = propertyKey(it);
-        if (!Object.hasOwn(nomenclatureProperties, key)) nomenclatureProperties[key] = nomenclatureProperties[oldKey];
-        migrated.add(oldKey);
+    refreshDuplicatePropertyKeyIndex();
+    let removedAmbiguousMarks = false;
+    // Older releases stored duplicate rows under one shared key. It is
+    // ambiguous which row the old mark belonged to, so never fan it out.
+    for (const base of duplicatePropertyKeyBases) {
+      const hasLegacyData = Object.hasOwn(nomenclatureProperties, base)
+        || Object.hasOwn(markStocks, base)
+        || Object.hasOwn(nomenclatureRecords, base);
+      delete nomenclatureProperties[base];
+      delete markStocks[base];
+      delete nomenclatureRecords[base];
+      if (hasLegacyData) {
+        retiredGlobalPropertyKeys.add(base);
+        removedAmbiguousMarks = true;
       }
     }
+    // Migrate old warehouse-independent marks only where the current row key
+    // is unique; a shared legacy mark cannot identify one of duplicate rows.
+    const migrated = new Set();
+    for (const it of state.report.items) {
+      const base = propertyKeyBase(it);
+      const parts = JSON.parse(base); parts.pop();
+      const oldKey = JSON.stringify(parts);
+      if (!Object.hasOwn(nomenclatureProperties, oldKey)) continue;
+      if (!duplicatePropertyKeyBases.has(base)) {
+        const key = propertyKey(it);
+        if (!Object.hasOwn(nomenclatureProperties, key)) nomenclatureProperties[key] = nomenclatureProperties[oldKey];
+      }
+      migrated.add(oldKey);
+    }
     for (const key of migrated) { delete nomenclatureProperties[key]; retiredGlobalPropertyKeys.add(key); }
-    if (migrated.size) { propertiesDirty = true; propertiesRevision += 1; }
+    if (migrated.size || removedAmbiguousMarks) { propertiesDirty = true; propertiesRevision += 1; }
     for (const it of state.report.items) {
       const key = propertyKey(it);
-      if (!Object.hasOwn(nomenclatureProperties, key)) continue;
+      if (!Object.hasOwn(nomenclatureProperties, key)) {
+        // Старые сохранённые uiState могли содержать сразу все строки дубля,
+        // потому что раньше общий ключ автоматически ставил галочки каждой.
+        // Без точечного свойства такие отметки неоднозначны и сбрасываются.
+        if (duplicatePropertyKeyBases.has(propertyKeyBase(it))) state.staryoRows.delete(it.excelRow);
+        continue;
+      }
       if (nomenclatureProperties[key]) {
         // Б70: птички «+» — только ручные. Товар, которого нет в шаблоне
         // (новый), автоматически не отмечается; поставленная вручную в
         // этом сеансе птичка (строка уже в staryoRows) не трогается.
-        if (etalonLoaded && !Object.hasOwn(etalonPropertyKeys, key) && !state.staryoRows.has(it.excelRow)) continue;
+        const duplicateRowProperty = duplicatePropertyKeyBases.has(propertyKeyBase(it));
+        // An exact row-key exists only after an explicit mark, so keep it even
+        // when the frozen template has no shared catalog entry for that SKU.
+        if (etalonLoaded && !duplicateRowProperty && !Object.hasOwn(etalonPropertyKeys, key) && !state.staryoRows.has(it.excelRow)) continue;
         state.staryoRows.add(it.excelRow);
         if (it._unmarkedAutoOrderQty === undefined) it._unmarkedAutoOrderQty = it.autoOrderQty;
         it.autoOrderQty = 0;
@@ -1289,6 +1342,7 @@
     state.stockBaseSuggestionCache.clear();
     state.stockBaseReplacements={};
     state.report = null;
+    invalidatePropertyKeyIndex();
     state.overstockExportRows = [];
     window.SalesCharts?.update(null);
     state.rowMap.clear();
@@ -1389,6 +1443,7 @@
     state.savedFileName = env.savedFileName || '';
     state.lastSavedAt = env.lastSavedAt || '';
     state.report = env.report || null;
+    invalidatePropertyKeyIndex();
     if (state.report?.params) state.reportParams = state.report.params;
     state.supplierOriginals = env.supplierOriginals || {};
     state.nameOverrides = env.nameOverrides || {};
@@ -1546,7 +1601,11 @@
 
       for (const it of state.report.items) {
         const key = propertyKey(it);
-        if (!Object.hasOwn(nomenclatureProperties, key) && state.staryoRows.has(it.excelRow)) {
+        // Older uiState stored the shared-key mark on every duplicate row.
+        // Do not convert that ambiguous row set into new per-row properties.
+        if (!duplicatePropertyKeyBases.has(propertyKeyBase(it))
+          && !Object.hasOwn(nomenclatureProperties, key)
+          && state.staryoRows.has(it.excelRow)) {
           nomenclatureProperties[key] = true;
           propertiesDirty = true;
           propertiesRevision += 1;
@@ -4044,6 +4103,7 @@
         throw new Error(`Сервер не подтвердил изменение артикула и штрихкода строки ${row}`);
       }
       state.report = env.report;
+      invalidatePropertyKeyIndex();
       const comparisonInputsChanged = indexReportItems(state.report);
       window.SalesCharts?.update(state.report);
       refreshExcelTable(anchor, {refreshKpis:false, refreshFilterDropdowns:true, refreshOrderButtons:false});
@@ -4128,6 +4188,7 @@
         for (const item of items || []) if (Number(item.excelRow) === row) item.name = value;
       };
       update(state.report?.items);
+      invalidatePropertyKeyIndex();
       update(state.filteredItems);
       const mapped = state.rowMap.get(row);
       if (mapped) mapped.name = value;
@@ -5910,6 +5971,7 @@
         if (silent) {
           if (env.report) {
             state.report = env.report;
+            invalidatePropertyKeyIndex();
             const stockBaseComparisonInputsChanged = indexReportItems(state.report);
             if (state.stockBaseMode && state.stockBaseRecords.length && stockBaseComparisonInputsChanged) {
               scheduleStockBaseReconciliation();
