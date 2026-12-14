@@ -59,8 +59,9 @@ const formattedBaseDate=()=>new Date(activeCatalogSavedAt).toLocaleString('ru-RU
 const catalog=[
   {id:1,name:'Кабель медный силовой 3х2,5',vendorCode:'001',barcode:'0460001234567',priceWholesale:10,warehouseAll:'0',available:false},
   {id:11,name:'Совпадение по артикулу 001 с наличием',vendorCode:' 001 ',barcode:'',priceWholesale:10,warehouseAll:'3',available:true},
-  {id:12,name:'Артикул без наличия',vendorCode:'sku-base-out',barcode:'',priceWholesale:20,warehouseAll:'0',available:false},
+  {id:12,name:'Артикул без наличия',vendorCode:'sku-base-out',barcode:'BASE-OUT-DB',priceWholesale:20,warehouseAll:'0',available:false},
   {id:13,name:'Артикул с наличием',vendorCode:' SKU-BASE-IN ',barcode:'',priceWholesale:20,warehouseAll:'3',available:true},
+  {id:14,name:'Артикул без наличия',vendorCode:'SKU-BASE-OUT-ALT',barcode:'BASE-OUT-ALT',priceWholesale:23,warehouseAll:'4',available:true},
   {id:2,name:'Кабель медный силовой 3x2.5',vendorCode:'000-ALT',barcode:'0460007654321',priceWholesale:13.4,warehouseAll:'3',available:true},
   {id:3,name:'Кабель медный силовой 3х2,5',vendorCode:'000',barcode:'0460001234567',priceWholesale:9,warehouseAll:'0',available:false},
   {id:4,name:'Труба медная 20 мм',vendorCode:'ALT-PIPE',barcode:'0460000000004',priceWholesale:22,warehouseAll:'3',available:true},
@@ -262,9 +263,17 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.match(pop.textContent,/штрихкод 0460001111111 не найден в базе/i,'without an exact base barcode match, the report name is not used to guess analogues');
     assert.equal(pop.querySelectorAll('[data-stock-base-product]').length,0);
     const articleOnlyInput=d.querySelector('#tableBody [data-stock-row="15"] [data-edit-name="15"]');
-    assert.equal(stockBaseSuggestions(items.find(item=>item.excelRow===15)).source?.id,12,'a statement row without a barcode resolves its source from the article column');
+    const articleOnlySource=stockBaseSuggestions(items.find(item=>item.excelRow===15));
+    assert.equal(articleOnlySource.source?.id,12,'a statement row without a barcode resolves its source from the article column');
+    assert.equal(articleOnlySource.source?.vendorCode,'sku-base-out');
+    assert.equal(articleOnlySource.source?.barcode,'BASE-OUT-DB','the source found by article can carry both identifiers in the catalog');
+    assert.equal(articleOnlySource.items.length,1);
+    assert.equal(articleOnlySource.items[0].id,14,'analogue search continues against database records after resolving the source by article');
+    assert.equal(articleOnlySource.items[0].vendorCode,'SKU-BASE-OUT-ALT');
+    assert.equal(articleOnlySource.items[0].barcode,'BASE-OUT-ALT','the proposed database analogue carries both identifiers for replacement');
     articleOnlyInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(pop.textContent.includes('Артикул без наличия'),'the replacement popup also identifies the exact article match');
+    assert.ok(pop.querySelector('[data-stock-base-product="14"]'),'the database analogue with its barcode and article is offered for replacement');
     const defaultNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
     defaultNameInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'hovering a red name input shows its base suggestions');
