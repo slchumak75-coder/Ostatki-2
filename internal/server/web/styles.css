@@ -1484,6 +1484,45 @@ body.col-resize-active * {
   color: var(--text-muted);
 }
 
+.sku-pair-transfer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 8px;
+  margin: 0 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.sku-pair-transfer-help {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.25;
+}
+.sku-pair-transfer-actions {
+  display: flex;
+  flex: none;
+  gap: 5px;
+}
+.sku-pair-transfer-actions .btn {
+  white-space: nowrap;
+}
+.sku-pair-transfer-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+@media (max-width: 720px) {
+  .sku-pair-transfer-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .sku-pair-transfer-actions {
+    align-self: flex-end;
+  }
+}
+
 .sku-cell {
   white-space: nowrap;
   font-size: 11.5px;

@@ -44,6 +44,7 @@ d.execCommand=command=>{
  await tick();await tick();
  // Ячейка артикула отображает два текстовых значения и доступна клавиатурой.
  const cell=d.querySelector('tr[data-row="8"] td.sku-cell');
+ const copiedPair='ART-1\t0460001234567';
  assert.ok(cell,'ячейка артикула отрисована');
  assert.equal(cell.querySelector('.sku-main').textContent,'ART-1','артикул сверху');
  assert.equal(cell.querySelector('.sku-barcode').textContent,'0460001234567','штрихкод снизу');
@@ -58,9 +59,15 @@ d.execCommand=command=>{
  // Клик по ячейке только ставит фокус и не перезаписывает буфер.
  const row9=d.querySelector('tr[data-row="9"]');
  const row9Cell=row9.querySelector('.sku-cell');
+ const copyPairButton=d.getElementById('btnCopySkuPair');
+ const pastePairButton=d.getElementById('btnPasteSkuPair');
+ assert.ok(copyPairButton&&pastePairButton,'явные кнопки переноса пары артикула и штрихкода');
+ assert.equal(copyPairButton.disabled,true,'копирование недоступно до выбора ячейки');
+ assert.equal(pastePairButton.disabled,true,'вставка недоступна до копирования пары');
  assert.ok(!row9.classList.contains('selected-row'));
  row9.querySelector('.sku-main').click();await tick();
  assert.equal(d.activeElement,row9Cell,'клик по ячейке артикула устанавливает фокус');
+ assert.equal(copyPairButton.disabled,false,'после выбора ячейки доступно копирование');
  assert.deepEqual(copied,[],'клик по значению не копирует поверх уже подготовленного буфера');
  assert.ok(!row9.classList.contains('selected-row'),'клик по артикулу не выбирает строку');
 
@@ -76,7 +83,7 @@ d.execCommand=command=>{
  selectNode(cell.querySelector('.sku-main'));
  const selectedSkuCopy=clipboardEvent('copy');
  cell.dispatchEvent(selectedSkuCopy);
- assert.equal(selectedSkuCopy.copiedText,'ART-1','если выделена часть ячейки, копируется только выделенная часть');
+ assert.equal(selectedSkuCopy.copiedText,copiedPair,'Ctrl+C внутри ячейки артикула копирует всю пару, даже если текст выделен');
  selection.removeAllRanges();
 
  // Ctrl+C на сфокусированной ячейке копирует пару; ведущие нули не теряются.
@@ -84,7 +91,6 @@ d.execCommand=command=>{
  const copyKey=new w.KeyboardEvent('keydown',{key:'с',code:'KeyC',ctrlKey:true,bubbles:true,cancelable:true});
  cell.dispatchEvent(copyKey);await tick();
  assert.equal(copyKey.defaultPrevented,true,'Ctrl+C для ячейки перехвачен');
- const copiedPair='ART-1\t0460001234567';
  assert.deepEqual(copied,[copiedPair],'Ctrl+C копирует артикул и штрихкод одной TSV-парой');
  const nativeCopy=clipboardEvent('copy');
  cell.dispatchEvent(nativeCopy);
@@ -111,6 +117,22 @@ d.execCommand=command=>{
  assert.equal(items[1].sku,'SINGLE-ART');
  assert.equal(items[1].barcode,'0460001234567');
 
+ // Физические C/V-клавиши работают и при английской раскладке.
+ const englishSourceCell=d.querySelector('tr[data-row="9"] .sku-cell');
+ englishSourceCell.click();
+ const englishCopyKey=new w.KeyboardEvent('keydown',{key:'c',code:'KeyC',ctrlKey:true,bubbles:true,cancelable:true});
+ englishSourceCell.dispatchEvent(englishCopyKey);await tick(30);
+ assert.equal(englishCopyKey.defaultPrevented,true,'Ctrl+C в английской раскладке перехвачен');
+ assert.equal(copied.at(-1),'SINGLE-ART\t0460001234567');
+ const englishTargetCell=d.querySelector('tr[data-row="8"] .sku-cell');
+ englishTargetCell.click();
+ const englishPasteKey=new w.KeyboardEvent('keydown',{key:'v',code:'KeyV',ctrlKey:true,bubbles:true,cancelable:true});
+ englishTargetCell.dispatchEvent(englishPasteKey);await tick(180);
+ assert.equal(englishPasteKey.defaultPrevented,true,'Ctrl+V в английской раскладке перехвачен');
+ assert.deepEqual(skuWrites[2],{workbookId:0,excelRow:8,sku:'SINGLE-ART',barcode:'0460001234567'});
+ assert.equal(items[0].sku,'SINGLE-ART','английский Ctrl+V обновляет модель данных');
+ assert.equal(items[0].barcode,'0460001234567','английский Ctrl+V обновляет штрихкод');
+
  // Даже если Clipboard API запрещён WebView, execCommand копирует ячейку,
  // а внутренний Ctrl+V всё равно обновляет строку назначения.
  clipboardWriteFails=true;
@@ -124,9 +146,23 @@ d.execCommand=command=>{
  row8Cell.click();
  const fallbackPasteKey=new w.KeyboardEvent('keydown',{key:'м',code:'KeyV',ctrlKey:true,bubbles:true,cancelable:true});
  row8Cell.dispatchEvent(fallbackPasteKey);await tick(180);
- assert.deepEqual(skuWrites[2],{workbookId:0,excelRow:8,sku:'SINGLE-ART',barcode:'0460001234567'});
+ assert.deepEqual(skuWrites[3],{workbookId:0,excelRow:8,sku:'SINGLE-ART',barcode:'0460001234567'});
  assert.equal(items[0].sku,'SINGLE-ART','резервная вставка переписывает артикул в данных программы');
  assert.equal(items[0].barcode,'0460001234567','резервная вставка переписывает штрихкод в данных программы');
+
+ // Явные кнопки позволяют выполнить тот же перенос без горячих клавиш.
+ const freshRow8Cell=()=>d.querySelector('tr[data-row="8"] .sku-cell');
+ freshRow8Cell().click();
+ assert.equal(copyPairButton.disabled,false,'кнопка копирования активна после выбора исходной ячейки');
+ copyPairButton.click();await tick(30);
+ assert.equal(pastePairButton.disabled,false,'после копирования активна кнопка вставки');
+ assert.equal(copied.at(-1),'SINGLE-ART\t0460001234567','кнопка копирует и артикул, и штрихкод');
+ latestRow9Cell().click();
+ pastePairButton.click();await tick(180);
+ assert.deepEqual(skuWrites[4],{workbookId:0,excelRow:9,sku:'SINGLE-ART',barcode:'0460001234567'});
+ assert.equal(items[1].sku,'SINGLE-ART','кнопка вставки перезаписывает артикул в модели программы');
+ assert.equal(items[1].barcode,'0460001234567','кнопка вставки перезаписывает штрихкод в модели программы');
+ assert.match(d.getElementById('skuPairTransferStatus').textContent,/Данные программы обновлены/);
 
  // Б80: розовый овал нулей.
  assert.ok(css.includes('#itemsTable .qty-input.zero-order-hl { background: #fceff3;'),'бледно-розовый овал #fceff3');
