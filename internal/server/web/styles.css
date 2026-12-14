@@ -2854,6 +2854,8 @@ body {
 .stock-hints-disabled .stock-search-mode-wrap > #btnStockSearchMode {opacity:.6;}
 .stock-hints-disabled .stock-hints-close {background:#7fa08b;border-color:#6d9079;color:#fff;}
 .stock-base-active .stock-search-mode-wrap > #btnStockSearchMode {background:#dcebe0;border-color:#82a98f;color:#29583a;opacity:1;}
+.stock-base-active > #btnStockBaseMode {background:#dcebe0;border-color:#82a98f;color:#29583a;}
+.stock-base-active > #btnStockBaseMode::after {content:"✓";display:inline-block;margin-left:5px;font-weight:800;}
 .stock-base-active .stock-hints-close {background:#7fa08b;border-color:#6d9079;color:#fff;}
 
 /* Statement, radar and charts share the same compact workspace skin. */

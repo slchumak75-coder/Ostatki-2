@@ -144,9 +144,11 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
     assert.match(appJs,/const STOCK_BASE_RECONCILE_DEBOUNCE_MS=1000/,'background comparison waits for one second of quiet before rerunning');
     assert.match(css,/\.tabs-bar-left\s*\{[^}]*flex-wrap:\s*wrap/s,'toolbar controls wrap instead of overlapping at narrow widths');
     assert.match(css,/\.stock-mode-controls\s*\{[^}]*gap:\s*6px/s,'warehouse mode buttons are visually separated');
+    assert.match(css,/\.stock-base-active\s*>\s*#btnStockBaseMode::after\s*\{[^}]*content:\s*"✓"/,'active comparison mode displays a visible checkmark on the «База» button');
 
     await toggleStockBaseMode();
     assert.equal(state.stockBaseMode,true);
+    assert.ok(modeControls.classList.contains('stock-base-active'),'turning on base comparison activates its visible checkmark state');
     assert.ok(otherButton.disabled,'the warehouse hint mode is disabled while base mode is active');
     assert.ok(state.stockBaseByBarcode.has('0460001234567'),'catalog barcodes are indexed exactly');
     assert.equal(state.stockBaseRecords[0].barcode,'0460001234567','catalog rows retain their barcode');
@@ -411,7 +413,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
 
     baseButton.click();
     assert.equal(state.stockBaseMode,false);
-    assert.ok(!d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'));
+    assert.ok(!d.querySelector('.stock-mode-controls').classList.contains('stock-base-active'),'turning off base comparison removes the visible checkmark state');
     const checkedNameInput=d.querySelector('#tableBody [data-stock-row="8"] [data-edit-name="8"]');
     checkedNameInput.dispatchEvent(new w.MouseEvent('mouseover',{bubbles:true}));
     assert.ok(!pop.classList.contains('hidden'),'hovering a checked replacement still opens its alternatives after comparison mode is switched off');
