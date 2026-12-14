@@ -639,34 +639,36 @@
   function scopeSuppliers(scope){return scope.suppliers || [scope.supplier];}
   function orderScopeKeys(scope){return scopeSuppliers(scope).map(supplier=>JSON.stringify([supplier,scope.warehouse]));}
   function scopeItems(scope){return (state.report?.items||[]).filter(it=>(it.warehouse||'')===scope.warehouse && scopeSuppliers(scope).includes(normalizeSupName(it.supplier)));}
-  function selectedSupplierForHighlight(){
+  function selectedSuppliersForHighlight(){
     const explicit=String(el('fltSupplier')?.value||'').trim();
-    if(explicit)return normalizeSupName(explicit);
+    if(explicit)return new Set([normalizeSupName(explicit)]);
     const filtered=state.colFilters?.supplier;
-    return Array.isArray(filtered)&&filtered.length===1?normalizeSupName(filtered[0]):'';
+    return Array.isArray(filtered)
+      ? new Set(filtered.map(normalizeSupName))
+      : new Set();
   }
   function clearHighlightedOrderRowsOnSupplierChange(){
     if(state.highlightedOrderRows.size){state.highlightedOrderRows.clear();state.hasUnsavedChanges=true;scheduleStockBaseReconciliationForHighlights();}
     hideOrderHint();
     hideWarehouseStock();
   }
-  function pruneHighlightedRowsToSelectedSupplier(){
-    const selected=selectedSupplierForHighlight(),previous=state.highlightedOrderRows;
+  function pruneHighlightedRowsToSelectedSuppliers(){
+    const selected=selectedSuppliersForHighlight(),previous=state.highlightedOrderRows;
     const next=new Set([...previous].filter(row=>{
       const item=state.rowMap.get(Number(row));
-      return Boolean(selected&&item&&normalizeSupName(item.supplier)===selected);
+      return Boolean(selected.size&&item&&selected.has(normalizeSupName(item.supplier)));
     }).map(Number));
     const changed=previous.size!==next.size||[...previous].some(row=>!next.has(row));
     state.highlightedOrderRows=next;
     if(changed)scheduleStockBaseReconciliationForHighlights();
   }
-  // «Подсветить заказ» требует ровно одного выбранного поставщика; складов
-  // по-прежнему может быть несколько или все, но чужие поставщики не затрагиваются.
+  // «Подсветить заказ» работает для одного или нескольких выбранных
+  // поставщиков; складов по-прежнему может быть несколько или все.
   function highlightScope() {
     if (!state.report || state.activeTab!=='table' || state.comparison) throw new Error('Откройте обычную ведомость');
-    const supplier=selectedSupplierForHighlight();
-    if(!supplier)throw new Error('Выберите одного поставщика в фильтре ведомости для подсветки заказа');
-    return {suppliers:new Set([supplier]),warehouses:activeWarehouseSet()};
+    const suppliers=selectedSuppliersForHighlight();
+    if(!suppliers.size)throw new Error('Выберите поставщика в фильтре ведомости для подсветки заказа');
+    return {suppliers,warehouses:activeWarehouseSet()};
   }
   function highlightMatches(it,suppliers,warehouses){
     return (!suppliers || suppliers.has(normalizeSupName(it.supplier))) && (!warehouses || warehouses.has(it.warehouse||''));
@@ -1584,7 +1586,7 @@
       if (el('fltSupplier')) el('fltSupplier').value = '';
       populateFilterDropdowns(state.report);
       if (el('fltSupplier')) el('fltSupplier').value = '';
-      pruneHighlightedRowsToSelectedSupplier();
+      pruneHighlightedRowsToSelectedSuppliers();
       if (el('inpSearch')) el('inpSearch').value = '';
       populateFilterDropdowns(state.report);
 
@@ -5430,7 +5432,10 @@
         if(rows.some(it=>state.highlightedOrderRows.has(it.excelRow))){
           state.highlightedOrderRows.clear();scheduleStockBaseReconciliationForHighlights();refreshExcelTable();showToast('Подсветка заказа снята');
         }else{
-          highlightOrder(scope);showToast('Рекомендации выбранного поставщика подсвечены');
+          highlightOrder(scope);
+          showToast(scope.suppliers.size===1
+            ? 'Рекомендации выбранного поставщика подсвечены'
+            : 'Рекомендации выбранных поставщиков подсвечены');
         }
       }catch(err){showToast(err.message);}
     });
@@ -7386,7 +7391,7 @@
     for(const [id,key] of [['fltSupplier','fltSupplier'],['inpSearch','searchName'],['inpSupplierFilter','fltSupplierSearch'],['ovFltWarehouse','ovFltWarehouse'],['ovFltName','ovFltName'],['ovFltRating','ovFltRating'],['ovFltSupplier','ovFltSupplier'],['ovInpSearch','ovSearch']])if(el(id))el(id).value=ui[key]||'';
     state.ovSortKey=ui.ovSortKey;state.ovSortDir=ui.ovSortDir;state.overstockLimit=ui.overstockLimit;
     state.filledOrderScopes=new Set(ui.filledOrderScopes||[]);state.autoFilledQuantities={...(ui.autoFilledQuantities||{})};state.orderTransferRows=new Set(ui.orderTransferRows||[]);state.highlightedOrderRows=new Set(ui.highlightedOrderRows||[]);state.extendedOrderSuppliers=new Set(ui.extendedOrderSuppliers||[]);
-    pruneHighlightedRowsToSelectedSupplier();
+    pruneHighlightedRowsToSelectedSuppliers();
     state.stockSimilarityPercent=ui.stockSimilarityPercent??80;state.stockSearchMode=ui.stockSearchMode||'other';state.stockHintsDisabled=Boolean(ui.stockHintsDisabled);state.extendedOrderSuppliers=new Set(ui.extendedOrderSuppliers||[]);
     syncStockSearchControls();
     state.comparison=view.comparison?new Map(view.comparison):null;

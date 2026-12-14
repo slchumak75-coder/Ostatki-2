@@ -11,8 +11,8 @@ w.eval(fs.readFileSync('internal/server/web/app.js','utf8').replace('  bootstrap
 const js66=fs.readFileSync('internal/server/web/app.js','utf8');
 assert.equal(d.getElementById('btnExportTransferOrder'),null,'Экспорт переброс удалён с верхней панели');
 assert.doesNotMatch(js66,/btnExportTransferOrder|api\/export\/transfer-order/,'Обработчик экспорта переброса удалён');
-assert.equal(d.title,'Заказ — Вариант 7.79 • Управление закупками • Рейтинг • SBA');
-assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.79');
+assert.equal(d.title,'Заказ — Вариант 7.81 • Управление закупками • Рейтинг • SBA');
+assert.equal(d.getElementById('brandVersion').textContent,'Вариант 7.81');
 const tick=()=>new Promise(r=>setTimeout(r,70));
 (async()=>{try{
  await tick();const {state,refreshExcelTable,collectUIState,applyEnvelope}=w.__actions;
@@ -88,18 +88,20 @@ const tick=()=>new Promise(r=>setTimeout(r,70));
  pill.getBoundingClientRect=()=>({left:300,right:320,top:10,bottom:30,width:20,height:20});rating.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));assert.ok(chart.classList.contains('rcp-below'),'Use below only when above would leave the viewport');
  d.dispatchEvent(new w.Event('scroll'));assert.ok(chart.classList.contains('hidden'));
  assert.equal(d.querySelectorAll('[data-reset], .reset-cell-btn').length,0,'Order cells never show reset arrows after fills, cancellations or manual edits');
- // Multi-selection remains useful for order-scoped actions, but order highlighting requires one supplier.
+ // Multi-selection works for order-scoped actions and highlights all selected suppliers.
  state.colFilters={warehouse:['Мир']};state.filledOrderScopes.clear();state.highlightedOrderRows.clear();refreshExcelTable();
  d.querySelector('[data-filter-col="supplier"]').click();const selectAll=d.getElementById('efSelectAllChk');selectAll.checked=true;selectAll.dispatchEvent(new w.Event('change',{bubbles:true}));d.getElementById('efBtnOk').click();assert.equal(state.colFilters.supplier.length,2,'Selecting all suppliers explicitly must retain the scope');
  const differentWarehouse=items.filter(it=>it.warehouse==='Другой').map(it=>it.finalOrderQty);
- highlight.click();assert.equal(state.highlightedOrderRows.size,0,'multiple selected suppliers cannot be highlighted together');assert.match(d.getElementById('toast').textContent,/одного поставщика/);
+ const beforeMultiSupplierOrders=items.map(it=>it.finalOrderQty);
+ highlight.click();assert.deepEqual([...state.highlightedOrderRows].sort((a,b)=>a-b),[8,11,14,16],'multiple selected suppliers are highlighted together within the selected warehouse');assert.match(d.getElementById('toast').textContent,/выбранных поставщиков/);assert.deepEqual(items.map(it=>it.finalOrderQty),beforeMultiSupplierOrders,'highlighting multiple suppliers must not alter order quantities');assert.deepEqual(items.filter(it=>it.warehouse==='Другой').map(it=>it.finalOrderQty),differentWarehouse,'other warehouses stay untouched');
+ assert.equal(highlight.getAttribute('aria-pressed'),'true');highlight.click();assert.equal(state.highlightedOrderRows.size,0,'clicking again removes the combined highlight');
 
 
  // No filter selection also cannot broaden order highlighting to every supplier.
  state.colFilters={};state.highlightedOrderRows.clear();refreshExcelTable();
  highlight.click();assert.equal(state.highlightedOrderRows.size,0,'a supplier must be selected before highlighting recommendations');
  assert.equal(highlight.getAttribute('aria-pressed'),'false','the highlight button stays inactive without a selected supplier');
- assert.match(d.getElementById('toast').textContent,/одного поставщика/);
+ assert.match(d.getElementById('toast').textContent,/Выберите поставщика/);
  highlight.click();assert.equal(state.highlightedOrderRows.size,0,'repeating without a supplier does not create highlights');
  state.colFilters={warehouse:['Мир','Другой'],supplier:['Поставщик']};refreshExcelTable();
  highlight.click();assert.deepEqual([...state.highlightedOrderRows].sort((a,b)=>a-b),[8,10,12,13,14,15,16],'Several warehouses at once, one supplier');
